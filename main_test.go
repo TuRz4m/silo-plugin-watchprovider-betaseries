@@ -60,7 +60,7 @@ func containsWord(text string, words ...string) bool {
 }
 
 func TestSettingsAndTheirDefaults(t *testing.T) {
-	want := map[string]bool{"send_old_history": false, "request_missing_titles": true, "skip_my_platforms": false}
+	want := map[string]bool{"send_old_history": false, "request_missing_movies": true, "request_missing_shows": true, "skip_my_platforms": false}
 	settings := loadCapability(t).GetWatchSyncProvider().GetConnectionSettings()
 	if len(settings) != len(want) {
 		t.Fatalf("%d settings, want %d", len(settings), len(want))

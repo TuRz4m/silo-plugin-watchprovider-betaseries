@@ -63,12 +63,12 @@ Silo chiffre l'accès à votre compte, et l'extension ne l'écrit jamais dans le
 Silo peut créer une demande pour chaque titre de votre liste à voir absent de la bibliothèque. Ajoutez un film « à voir » ou une série sur BetaSeries : la demande apparaît à la synchronisation suivante, avec la mention « via la liste à voir ».
 
 - Les demandes doivent être activées, ainsi que **Demander les titres ajoutés à une liste à voir** dans leurs paramètres. Chaque profil peut refuser avec **Demander les titres ajoutés à ma liste à voir**.
-- Dans les réglages BetaSeries du profil, deux options choisissent ce qui est demandé :
-  - **Demander les titres absents de la bibliothèque**, activée par défaut. Sans elle, un titre absent n'est pas demandé, mais ne rejoint pas non plus la liste à voir, même s'il arrive plus tard dans la bibliothèque. Pour le garder dans la liste, utilisez plutôt le réglage de Silo ci-dessus. Attention : le réactiver demande d'un coup les titres ajoutés entre-temps.
+- Dans les réglages BetaSeries du profil, trois options choisissent ce qui est demandé :
+  - **Demander les films absents de la bibliothèque** et **Demander les séries absentes de la bibliothèque**, activées par défaut. Si vous en désactivez une, un titre absent de ce type n'est pas demandé, mais ne rejoint pas non plus la liste à voir, même s'il arrive plus tard dans la bibliothèque. Pour le garder dans la liste, utilisez plutôt le réglage de Silo ci-dessus. Attention : le réactiver demande d'un coup les titres ajoutés entre-temps.
   - **Ne pas demander ce qui est sur mes plateformes**, désactivée par défaut. Elle utilise les plateformes cochées dans votre compte BetaSeries. Un titre absent de la bibliothèque mais disponible sur l'une d'elles, même en partie, n'est ni demandé ni ajouté à la liste à voir. Il l'est s'il quitte vos plateformes, ou si vous désactivez l'option.
 - Ces options n'annulent aucune demande déjà faite. BetaSeries annonce parfois un film sur une plateforme avant qu'on puisse le regarder en France ; vous pouvez alors le demander vous-même dans Silo.
 - Les titres déjà présents à la première synchronisation rejoignent la liste à voir sans être demandés.
-- Les titres de votre liste à voir Silo absents de la bibliothèque et jamais demandés, par exemple ajoutés quand les demandes étaient désactivées, peuvent l'être après leur envoi sur BetaSeries, quelles que soient ces deux options.
+- Les titres de votre liste à voir Silo absents de la bibliothèque et jamais demandés, par exemple ajoutés quand les demandes étaient désactivées, peuvent l'être après leur envoi sur BetaSeries, quelles que soient ces options.
 - Les demandes attendent votre accord, sauf si l'approbation automatique est activée.
 
 ## Utiliser plusieurs serveurs Silo
@@ -76,7 +76,7 @@ Silo peut créer une demande pour chaque titre de votre liste à voir absent de 
 Plusieurs serveurs peuvent partager le même compte BetaSeries : connectez le profil sur chacun. Un épisode vu sur le premier est marqué comme vu sur BetaSeries, puis sur le second à sa prochaine synchronisation, donc dans l'heure. Favoris, liste à voir et notes suivent le même chemin. Ce qu'un serveur reçoit de BetaSeries n'y est pas renvoyé : les serveurs ne se répondent pas en boucle.
 
 - **Réglez les retraits de la même façon partout.** Activez **Synchroniser les retraits des favoris** et **Synchroniser les retraits de la liste à voir** sur tous les serveurs, ou sur aucun. Sinon, un titre retiré sur l'un peut être remis sur BetaSeries par l'autre.
-- **Attention aux demandes si les bibliothèques sont différentes.** Une série commencée sur un serveur rejoint votre compte BetaSeries, et l'autre serveur la demande s'il ne l'a pas. Pour l'éviter, désactivez **Demander les titres ajoutés à ma liste à voir** dans le profil du serveur concerné.
+- **Attention aux demandes si les bibliothèques sont différentes.** Une série commencée sur un serveur rejoint votre compte BetaSeries, et l'autre serveur la demande s'il ne l'a pas. Pour l'éviter, désactivez **Demander les titres ajoutés à ma liste à voir** dans le profil du serveur concerné. Pour ne bloquer que les films ou que les séries, utilisez plutôt les options BetaSeries décrites plus haut.
 - Un titre absent d'un serveur n'est pas retiré de BetaSeries. Ce que vous en avez vu y apparaît s'il arrive plus tard dans la bibliothèque.
 - Si vous notez un même titre différemment sur deux serveurs avant qu'ils se synchronisent, la dernière note envoyée l'emporte.
 - Si vous retirez une série de la liste à voir sur un serveur et la remettez depuis l'autre dans la même heure, elle peut manquer sur le premier : ajoutez-la aussi sur celui-ci.

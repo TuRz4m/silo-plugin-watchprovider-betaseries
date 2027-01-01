@@ -1,6 +1,6 @@
 {
   "plugin_id": "turz4m.watchprovider.betaseries",
-  "version": "0.3.0-beta.7",
+  "version": "0.3.0-beta.8",
   "checksum": "__CHECKSUM__",
   "silo_api_version": "v1",
   "supported_platforms": [
@@ -54,9 +54,16 @@
             "default_value": false
           },
           {
-            "key": "request_missing_titles",
-            "label": "Demander les titres absents de la bibliothèque",
-            "description": "Les films et séries que vous ajoutez sur BetaSeries sont demandés dans Silo, si les demandes y sont activées. Sinon, seuls ceux de la bibliothèque rejoignent votre liste à voir.",
+            "key": "request_missing_movies",
+            "label": "Demander les films absents de la bibliothèque",
+            "description": "Les films que vous ajoutez sur BetaSeries sont demandés dans Silo, si les demandes y sont activées. Sinon, seuls ceux de la bibliothèque rejoignent votre liste à voir.",
+            "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
+            "default_value": true
+          },
+          {
+            "key": "request_missing_shows",
+            "label": "Demander les séries absentes de la bibliothèque",
+            "description": "Les séries que vous ajoutez ou commencez sur BetaSeries sont demandées dans Silo, si les demandes y sont activées. Sinon, seules celles de la bibliothèque rejoignent votre liste à voir.",
             "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
             "default_value": true
           },

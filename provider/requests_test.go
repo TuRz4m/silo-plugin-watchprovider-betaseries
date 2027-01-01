@@ -14,10 +14,14 @@ import (
 const netflix, primeVideo = 1, 3
 
 var (
-	skipPlatforms = map[string]string{settingRequestMissing: "true", settingSkipPlatforms: "true"}
-	requestNone   = map[string]string{settingRequestMissing: "false", settingSkipPlatforms: "true"}
-	requestAll    = map[string]string{settingRequestMissing: "true", settingSkipPlatforms: "false"}
+	skipPlatforms = requestSettings("true", "true", "true")
+	requestNone   = requestSettings("false", "false", "true")
+	requestAll    = requestSettings("true", "true", "false")
 )
+
+func requestSettings(movies, shows, skip string) map[string]string {
+	return map[string]string{settingRequestMovies: movies, settingRequestShows: shows, settingSkipPlatforms: skip}
+}
 
 // syncRequests reads the whole watchlist with these settings. It describes the
 // items as "+key" when Silo may request the title, "~key" when it cannot because
@@ -155,6 +159,52 @@ func TestRequestsCanBeTurnedOff(t *testing.T) {
 	fake.shows = fake.shows[1:]
 	got, _ = syncRequests(t, server, requestAll, cursor, 50)
 	wantRequests(t, got, "-bs:show:1")
+}
+
+func TestMoviesAndShowsAreRequestedApart(t *testing.T) {
+	for name, test := range map[string]struct {
+		settings map[string]string
+		want     []string
+	}{
+		"movies only":                {requestSettings("true", "false", "false"), []string{"~bs:show:11", "~bs:show:12", "~bs:show:13", "~bs:show:14", "+bs:movie:11", "+bs:movie:12"}},
+		"shows only":                 {requestSettings("false", "true", "false"), []string{"+bs:show:11", "+bs:show:12", "+bs:show:13", "+bs:show:14", "~bs:movie:11", "~bs:movie:12"}},
+		"movies not on my platforms": {requestSettings("true", "false", "true"), []string{"~bs:show:11", "~bs:show:12", "~bs:show:13", "~bs:show:14", "~bs:movie:11", "+bs:movie:12"}},
+		"shows not on my platforms":  {requestSettings("false", "true", "true"), []string{"~bs:show:11", "+bs:show:12", "+bs:show:13", "+bs:show:14", "~bs:movie:11", "~bs:movie:12"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake, server := newWatchlist(t, 1, 1)
+			fake.subscribed = []int{netflix}
+			_, cursor := syncRequests(t, server, test.settings, "", 50)
+			addTitles(fake)
+			got, cursor := syncRequests(t, server, test.settings, cursor, 2)
+			wantRequests(t, got, test.want...)
+			got, _ = syncRequests(t, server, test.settings, cursor, 50)
+			wantRequests(t, got)
+		})
+	}
+}
+
+// A title waiting for its platform must not be given again while its kind is off.
+func TestWaitingTitlesFollowTheSettingOfTheirKind(t *testing.T) {
+	fake, server := newWatchlist(t, 1, 0)
+	fake.subscribed = []int{netflix}
+	_, cursor := syncRequests(t, server, skipPlatforms, "", 50)
+	addTitles(fake)
+	_, cursor = syncRequests(t, server, skipPlatforms, cursor, 50)
+	got, cursor := syncRequests(t, server, requestSettings("true", "false", "false"), cursor, 50)
+	wantRequests(t, got, "+bs:movie:11")
+	got, _ = syncRequests(t, server, requestSettings("false", "true", "false"), cursor, 50)
+	wantRequests(t, got, "+bs:show:11")
+}
+
+func TestPlatformsAreNotReadWhenNothingIsRequested(t *testing.T) {
+	fake, server := newWatchlist(t, 1, 0)
+	_, cursor := syncRequests(t, server, requestNone, "", 50)
+	addTitles(fake)
+	syncRequests(t, server, requestNone, cursor, 50)
+	if n := len(fake.received("GET /platforms/services")); n != 0 {
+		t.Errorf("read the platforms %d times", n)
+	}
 }
 
 func TestWaitingTitlesFollowTheSettings(t *testing.T) {

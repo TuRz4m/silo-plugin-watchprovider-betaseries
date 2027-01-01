@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
@@ -16,24 +17,32 @@ import (
 // These switches of the connection, declared in manifest.json, hold that ID back:
 // Silo then finds the title only if the library has it.
 const (
-	settingRequestMissing = "request_missing_titles"
-	settingSkipPlatforms  = "skip_my_platforms"
+	settingRequestMovies = "request_missing_movies"
+	settingRequestShows  = "request_missing_shows"
+	settingSkipPlatforms = "skip_my_platforms"
 )
 
 // requestRules says which new titles must not be requested.
 type requestRules struct {
-	None      bool  `json:"none,omitempty"`      // request nothing
+	NoMovies  bool  `json:"noMovies,omitempty"`
+	NoShows   bool  `json:"noShows,omitempty"`
 	Platforms []int `json:"platforms,omitempty"` // request nothing that is on one of these
+}
+
+// refuse reports whether no title of the key's kind may be requested.
+func (r requestRules) refuse(key string) bool {
+	if strings.HasPrefix(key, movieKey) {
+		return r.NoMovies
+	}
+	return r.NoShows
 }
 
 // readRequestRules must be followed by a call that fails with a refused token:
 // BetaSeries then says here that the member has no platform.
 func (s *Server) readRequestRules(ctx context.Context, conn connection, settings map[string]string) (requestRules, error) {
-	if settings[settingRequestMissing] == "false" {
-		return requestRules{None: true}, nil
-	}
-	if settings[settingSkipPlatforms] != "true" {
-		return requestRules{}, nil
+	rules := requestRules{NoMovies: settings[settingRequestMovies] == "false", NoShows: settings[settingRequestShows] == "false"}
+	if settings[settingSkipPlatforms] != "true" || rules.NoMovies && rules.NoShows {
+		return rules, nil
 	}
 	var answer struct {
 		Services []struct {
@@ -47,7 +56,6 @@ func (s *Server) readRequestRules(ctx context.Context, conn connection, settings
 	if len(answer.Services) == 0 { // it lists them all, subscribed or not
 		return requestRules{}, &apiFailure{kind: failureUnavailable}
 	}
-	var rules requestRules
 	for _, service := range answer.Services {
 		if service.Subscribed {
 			rules.Platforms = append(rules.Platforms, int(service.ID))
@@ -102,9 +110,9 @@ func (p listPlan) offer(key string, title described, now time.Time) (*pluginv1.W
 	case slices.Contains(p.Next.Backlog, key):
 		p.Next.Backlog = without(p.Next.Backlog, key)
 		return withoutTMDB(title.media), p
-	case p.Rules.None && isWaiting:
+	case p.Rules.refuse(key) && isWaiting:
 		return nil, p
-	case p.Rules.None:
+	case p.Rules.refuse(key):
 		return withoutTMDB(title.media), p
 	case title.offers.isOnAny(p.Rules.Platforms, now):
 		if isWaiting {

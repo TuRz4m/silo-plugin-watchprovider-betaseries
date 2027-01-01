@@ -92,7 +92,7 @@ func (s *Server) planWatchlist(ctx context.Context, conn connection, request *pl
 	plan := listPlan{IsFirst: request.GetCursor() == ""}
 	if json.Unmarshal([]byte(request.GetCursor()), &previous) != nil || previous.MemberID != memberID {
 		// For Silo, the titles of another member are all new.
-		previous, plan.Rules = listCheckpoint{}, requestRules{None: !plan.IsFirst}
+		previous, plan.Rules = listCheckpoint{}, requestRules{NoMovies: !plan.IsFirst, NoShows: !plan.IsFirst}
 	} else {
 		var err error
 		if plan.Rules, err = s.readRequestRules(ctx, conn, request.GetContext().GetConnectionSettings()); err != nil {
@@ -104,7 +104,7 @@ func (s *Server) planWatchlist(ctx context.Context, conn connection, request *pl
 		return listPlan{}, err
 	}
 	for key, added := range titles {
-		if before, known := previous.Titles[key]; !known || before != added || !plan.Rules.None && slices.Contains(previous.Waiting, key) {
+		if before, known := previous.Titles[key]; !known || before != added || !plan.Rules.refuse(key) && slices.Contains(previous.Waiting, key) {
 			plan.Added = append(plan.Added, key)
 		}
 	}
