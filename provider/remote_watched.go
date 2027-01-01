@@ -69,7 +69,7 @@ type seenEpisode struct {
 	} `json:"user"`
 }
 
-type seenMovieEntry struct {
+type listedMovie struct {
 	ID     looseInt `json:"id"`
 	Title  string   `json:"title"`
 	Year   looseInt `json:"production_year"`
@@ -126,7 +126,7 @@ func (s *Server) readShow(ctx context.Context, conn connection, plan readPlan, r
 
 // readMovies returns up to room watched movies.
 func (s *Server) readMovies(ctx context.Context, conn connection, plan readPlan, room int) ([]*pluginv1.WatchSyncRemoteState, readPlan, error) {
-	movies, err := s.fetchMovies(ctx, conn, plan.MovieStart, room, url.Values{})
+	movies, _, err := s.fetchMovies(ctx, conn, stateWatched, plan.MovieStart, room, url.Values{})
 	if err != nil {
 		return nil, plan, err
 	}
@@ -146,19 +146,21 @@ func (s *Server) readMovies(ctx context.Context, conn connection, plan readPlan,
 	return items, plan, nil
 }
 
-// fetchMovies returns watched movies, the last added first.
-func (s *Server) fetchMovies(ctx context.Context, conn connection, start, limit int, query url.Values) ([]seenMovieEntry, error) {
-	query.Set("state", strconv.Itoa(stateWatched))
+// fetchMovies returns part of the movies in a state, the last added first, and
+// how many there are in all.
+func (s *Server) fetchMovies(ctx context.Context, conn connection, state, start, limit int, query url.Values) ([]listedMovie, int, error) {
+	query.Set("state", strconv.Itoa(state))
 	query.Set("order", "added")
 	query.Set("start", strconv.Itoa(start))
 	query.Set("limit", strconv.Itoa(limit))
 	var answer struct {
-		Movies []seenMovieEntry `json:"movies"`
+		Movies []listedMovie `json:"movies"`
+		Total  *looseInt     `json:"total"`
 	}
 	if err := s.api.get(ctx, conn, "/movies/member", query, &lenient{&answer}); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return answer.Movies, nil
+	return answer.Movies, totalOf(answer.Total), nil
 }
 
 func (e seenEpisode) state(show showDetails, watched *pluginv1.WatchSyncRemoteWatchedState) *pluginv1.WatchSyncRemoteState {
@@ -178,16 +180,25 @@ func (e seenEpisode) state(show showDetails, watched *pluginv1.WatchSyncRemoteWa
 	}
 }
 
-func (m seenMovieEntry) state(watched *pluginv1.WatchSyncRemoteWatchedState) *pluginv1.WatchSyncRemoteState {
-	return &pluginv1.WatchSyncRemoteState{
-		ProviderItemKey: "bs:movie:" + strconv.Itoa(int(m.ID)),
-		Media: &pluginv1.WatchSyncMedia{
-			MediaType:   pluginv1.WatchSyncMediaType_WATCH_SYNC_MEDIA_TYPE_MOVIE,
-			Title:       m.Title,
-			Year:        int32(m.Year),
-			ExternalIds: externalIDs(m.IMDbID, m.TMDBID, 0),
-		},
-		Watched: watched,
+func (m listedMovie) state(watched *pluginv1.WatchSyncRemoteWatchedState) *pluginv1.WatchSyncRemoteState {
+	return &pluginv1.WatchSyncRemoteState{ProviderItemKey: movieKey + strconv.Itoa(int(m.ID)), Media: m.media(), Watched: watched}
+}
+
+func (m listedMovie) media() *pluginv1.WatchSyncMedia {
+	return &pluginv1.WatchSyncMedia{
+		MediaType:   pluginv1.WatchSyncMediaType_WATCH_SYNC_MEDIA_TYPE_MOVIE,
+		Title:       m.Title,
+		Year:        int32(m.Year),
+		ExternalIds: externalIDs(m.IMDbID, m.TMDBID, 0),
+	}
+}
+
+func (d showDetails) media() *pluginv1.WatchSyncMedia {
+	return &pluginv1.WatchSyncMedia{
+		MediaType:   pluginv1.WatchSyncMediaType_WATCH_SYNC_MEDIA_TYPE_SERIES,
+		Title:       d.Title,
+		Year:        int32(d.Year),
+		ExternalIds: externalIDs(d.IMDbID, d.TMDBID, d.TVDBID),
 	}
 }
 

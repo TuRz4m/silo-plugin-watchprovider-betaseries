@@ -88,31 +88,49 @@ func (p readPlan) warnings() []string {
 	if p.Undated > 0 {
 		warnings = append(warnings, fmt.Sprintf("%[1]d titres vus n'ont pas de date sur BetaSeries et ne peuvent pas être importés / %[1]d watched titles have no date on BetaSeries and cannot be imported", p.Undated))
 	}
-	if p.Unreadable > 0 {
-		warnings = append(warnings, fmt.Sprintf("BetaSeries n'a pas pu fournir %[1]d liste(s), nouvel essai à la prochaine synchronisation / BetaSeries could not provide %[1]d list(s), the next sync will try again", p.Unreadable))
-	}
-	return warnings
+	return append(warnings, unreadableWarnings(p.Unreadable)...)
 }
 
-// ListRemoteState gives Silo the movies and episodes watched on BetaSeries. The
-// first sync gives all of them, and later ones those of the shows that changed.
+func unreadableWarnings(count int) []string {
+	if count == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("BetaSeries n'a pas pu fournir %[1]d élément(s), nouvel essai à la prochaine synchronisation / BetaSeries could not provide %[1]d item(s), the next sync will try again", count)}
+}
+
+// ListRemoteState gives Silo what the member has on BetaSeries, one kind at a
+// time. Each kind has its own cursor and page tokens.
 func (s *Server) ListRemoteState(ctx context.Context, request *pluginv1.WatchSyncListRemoteStateRequest) (*pluginv1.WatchSyncListRemoteStateResponse, error) {
 	conn, fault := readConnection(request.GetContext())
 	if fault != nil {
 		return &pluginv1.WatchSyncListRemoteStateResponse{Fault: fault}, nil
 	}
-	kinds := request.GetStateKinds()
-	if len(kinds) > 0 && !slices.Contains(kinds, pluginv1.WatchSyncRemoteStateKind_WATCH_SYNC_REMOTE_STATE_KIND_WATCHED) {
+	read := s.watchedPage
+	switch kinds := request.GetStateKinds(); {
+	case len(kinds) == 0 || slices.Contains(kinds, pluginv1.WatchSyncRemoteStateKind_WATCH_SYNC_REMOTE_STATE_KIND_WATCHED):
+	case slices.Contains(kinds, pluginv1.WatchSyncRemoteStateKind_WATCH_SYNC_REMOTE_STATE_KIND_WATCHLIST):
+		read = s.watchlistPage
+	default:
 		return &pluginv1.WatchSyncListRemoteStateResponse{NextCursor: request.GetCursor()}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, batchLimit)
 	defer cancel()
-	items, plan, err := s.nextPage(ctx, conn, request)
+	response, err := read(ctx, conn, request)
 	if errors.Is(err, errPageToken) {
 		return &pluginv1.WatchSyncListRemoteStateResponse{Fault: invalidRequest(err)}, nil
 	}
 	if err != nil {
 		return &pluginv1.WatchSyncListRemoteStateResponse{Fault: faultOf(err)}, nil
+	}
+	return response, nil
+}
+
+// watchedPage gives the movies and episodes watched. The first sync gives all of
+// them, and later ones those of the shows that changed.
+func (s *Server) watchedPage(ctx context.Context, conn connection, request *pluginv1.WatchSyncListRemoteStateRequest) (*pluginv1.WatchSyncListRemoteStateResponse, error) {
+	items, plan, err := s.nextPage(ctx, conn, request)
+	if err != nil {
+		return nil, err
 	}
 	if !plan.done() {
 		return &pluginv1.WatchSyncListRemoteStateResponse{Items: items, NextPageToken: encode(plan)}, nil
@@ -174,22 +192,22 @@ func (s *Server) planRead(ctx context.Context, conn connection, previous checkpo
 	if err != nil {
 		return readPlan{}, err
 	}
-	movies, err := s.listMovies(ctx, conn)
+	movies, err := s.listMovies(ctx, conn, stateWatched)
 	if err != nil {
 		return readPlan{}, err
 	}
 	plan := readPlan{StartedAt: s.now().UTC(), Next: checkpoint{
 		MemberID: previous.MemberID, FullReadAt: previous.FullReadAt,
-		Movies: movies.fingerprint, Shows: make(map[int]string, len(shows)),
+		Movies: movies.fingerprint(), Shows: make(map[int]string, len(shows.shows)),
 	}}
-	for _, show := range shows {
+	for _, show := range shows.shows {
 		plan.Next.Shows[show.id] = show.fingerprint
 		if show.started && previous.Shows[show.id] != show.fingerprint {
 			plan.Shows = append(plan.Shows, show.id)
 		}
 	}
-	if previous.Movies != movies.fingerprint {
-		plan.Movies = movies.count
+	if previous.Movies != movies.fingerprint() {
+		plan.Movies = len(movies.movies)
 	}
 	return plan, nil
 }

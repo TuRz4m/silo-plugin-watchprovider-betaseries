@@ -55,7 +55,9 @@ type fakeBetaSeries struct {
 	movies        map[string]*fakeTitle // by "imdb_id=tt1" or "tmdb_id=1"
 	shows         []*fakeShow           // the account's shows, for history import
 	watchedMovies []fakeWatch
-	refused       bool // the token is no longer valid
+	toWatch       []fakeWatch
+	hidden        map[string]int // "shows" or "movies" in the totals but not in the lists
+	refused       bool           // the token is no longer valid
 	// intercept can answer in place of the API. n counts the calls to a route.
 	intercept func(route string, values url.Values, n int) *answer
 	header    http.Header
@@ -118,6 +120,9 @@ func (f *fakeBetaSeries) answer(route string, values url.Values) *answer {
 	case "POST /episodes/watched":
 		return mark(f.episodes, values, "episode")
 	case "GET /movies/movie":
+		if values.Has("id") {
+			return f.answerLibrary(route, values)
+		}
 		for name := range values {
 			if movie := f.movies[name+"="+values.Get(name)]; movie != nil {
 				return success("movie", map[string]any{"id": movie.id, "user": map[string]any{"status": status(movie)}})

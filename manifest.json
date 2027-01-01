@@ -1,6 +1,6 @@
 {
   "plugin_id": "turz4m.watchprovider.betaseries",
-  "version": "0.3.0-beta.2",
+  "version": "0.3.0-beta.3",
   "checksum": "__CHECKSUM__",
   "silo_api_version": "v1",
   "supported_platforms": [
@@ -18,17 +18,19 @@
       "type": "watch_sync_provider.v1",
       "id": "betaseries",
       "display_name": "BetaSeries",
-      "description": "Synchronise avec BetaSeries les films et épisodes que vous regardez, dans les deux sens. Vous vous connectez à votre compte avec un code. / Syncs the movies and episodes you watch with BetaSeries, both ways. You log in to your account with a code.",
+      "description": "Synchronise avec BetaSeries les films et épisodes que vous regardez, dans les deux sens, et importe votre liste à voir. Vous vous connectez à votre compte avec un code. / Syncs the movies and episodes you watch with BetaSeries, both ways, and imports your watchlist. You log in to your account with a code.",
       "watch_sync_provider": {
         "auth_methods": [
           "WATCH_SYNC_AUTH_METHOD_DEVICE_CODE"
         ],
         "import_watched": true,
+        "import_watchlist": true,
         "export_watched": true,
         "scrobble_playback": true,
         "supported_media_types": [
           "WATCH_SYNC_MEDIA_TYPE_MOVIE",
-          "WATCH_SYNC_MEDIA_TYPE_EPISODE"
+          "WATCH_SYNC_MEDIA_TYPE_EPISODE",
+          "WATCH_SYNC_MEDIA_TYPE_SERIES"
         ],
         "external_id_namespaces": [
           "tvdb",
@@ -52,7 +54,7 @@
   "presentation": {
     "display_name": "BetaSeries",
     "summary": "Synchronise ce que vous regardez entre Silo et BetaSeries. / Syncs what you watch between Silo and BetaSeries.",
-    "description_markdown": "**Français** — Marque comme vus sur [BetaSeries](https://www.betaseries.com) les films et épisodes que vous terminez ou marquez comme vus dans Silo, avec leur date, et importe dans Silo ce que vous avez vu sur BetaSeries. Chaque profil se connecte à son propre compte.\n\n**English** — Marks the movies and episodes you finish or mark as watched in Silo as watched on [BetaSeries](https://www.betaseries.com), with their date, and imports into Silo what you watched on BetaSeries. Each profile logs in to its own account.",
+    "description_markdown": "**Français** — Marque comme vus sur [BetaSeries](https://www.betaseries.com) les films et épisodes que vous terminez ou marquez comme vus dans Silo, avec leur date, et importe dans Silo ce que vous avez vu sur BetaSeries. Les films à voir et les séries de votre compte, sauf celles archivées, rejoignent votre liste à voir ; les retirer de BetaSeries ne les retire pas encore de Silo. Chaque profil se connecte à son propre compte.\n\n**English** — Marks the movies and episodes you finish or mark as watched in Silo as watched on [BetaSeries](https://www.betaseries.com), with their date, and imports into Silo what you watched on BetaSeries. Movies to watch and the shows of your account, except archived ones, join your watchlist; removing them from BetaSeries does not remove them from Silo yet. Each profile logs in to its own account.",
     "setup_markdown": "**Français**\n\n1. Dans Silo, ouvrez **Watch Providers** dans les réglages de votre profil et connectez **BetaSeries**. Un code s'affiche.\n2. Ouvrez [betaseries.com/device](https://www.betaseries.com/device), connectez-vous à votre compte et saisissez le code.\n3. Revenez dans Silo et confirmez.\n\nL'ancien historique est envoyé par défaut. Pour l'éviter, désactivez **Envoyer l'ancien historique** juste après la connexion.\n\n**English**\n\n1. In Silo, open **Watch Providers** in your profile settings and connect **BetaSeries**. It shows a code.\n2. Open [betaseries.com/device](https://www.betaseries.com/device), log in to your account and type the code.\n3. Go back to Silo and confirm.\n\nOld history is sent by default. To keep it out, turn off **Send old history** right after connecting.",
     "homepage_url": "https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries",
     "source_url": "https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries",

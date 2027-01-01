@@ -103,8 +103,8 @@ func (c *apiClient) call(ctx context.Context, conn connection, method, target st
 
 // classify returns nil for a normal answer. The status alone decides for an
 // outage, and the BetaSeries code for everything else. An answer without a code,
-// such as a 404 page, concerns BetaSeries as a whole and may pass. With HTTP 200,
-// code 0 only says that some of the requested titles are unknown.
+// such as a 404 page, concerns BetaSeries as a whole and may pass. When reading
+// several titles, codes 0 and 4001 with HTTP 200 only say that some are unknown.
 func classify(response *http.Response, body []byte) *apiFailure {
 	switch status := response.StatusCode; {
 	case status == http.StatusTooManyRequests:
@@ -121,9 +121,13 @@ func classify(response *http.Response, body []byte) *apiFailure {
 	}
 	readable := json.Unmarshal(body, &answer) == nil
 	isOK := response.StatusCode == http.StatusOK
+	isPartial := isOK && response.Request.Method == http.MethodGet
+	code := 0
+	if len(answer.Errors) > 0 {
+		code = answer.Errors[0].Code
+	}
 	switch {
-	case readable && len(answer.Errors) > 0 && !(isOK && answer.Errors[0].Code == 0):
-		code := answer.Errors[0].Code
+	case readable && len(answer.Errors) > 0 && !(isPartial && (code == 0 || code == codeNotFound)):
 		return &apiFailure{kind: kindOf(code), code: code}
 	case response.StatusCode == http.StatusUnauthorized:
 		return &apiFailure{kind: failureUnauthorized}

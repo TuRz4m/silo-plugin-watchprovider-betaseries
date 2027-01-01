@@ -12,7 +12,10 @@ import (
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
 )
 
-const watchedKind = pluginv1.WatchSyncRemoteStateKind_WATCH_SYNC_REMOTE_STATE_KIND_WATCHED
+const (
+	watchedKind   = pluginv1.WatchSyncRemoteStateKind_WATCH_SYNC_REMOTE_STATE_KIND_WATCHED
+	watchlistKind = pluginv1.WatchSyncRemoteStateKind_WATCH_SYNC_REMOTE_STATE_KIND_WATCHLIST
+)
 
 // seenShow returns a show whose first episodes are watched.
 func seenShow(id, seen, total int) *fakeShow {
@@ -32,9 +35,13 @@ func seenMovie(id int) fakeWatch {
 }
 
 func listState(server *Server, cursor, pageToken string, size int32) *pluginv1.WatchSyncListRemoteStateResponse {
+	return listKind(server, watchedKind, cursor, pageToken, size)
+}
+
+func listKind(server *Server, kind pluginv1.WatchSyncRemoteStateKind, cursor, pageToken string, size int32) *pluginv1.WatchSyncListRemoteStateResponse {
 	response, err := server.ListRemoteState(context.Background(), &pluginv1.WatchSyncListRemoteStateRequest{
 		Context: authContext(), Cursor: cursor, PageToken: pageToken, PageSize: size,
-		StateKinds: []pluginv1.WatchSyncRemoteStateKind{watchedKind},
+		StateKinds: []pluginv1.WatchSyncRemoteStateKind{kind},
 	})
 	if err != nil {
 		panic(err)
@@ -42,13 +49,18 @@ func listState(server *Server, cursor, pageToken string, size int32) *pluginv1.W
 	return response
 }
 
-// sync reads every page, as Silo does and with its rules.
 func syncWatched(t *testing.T, server *Server, cursor string, size int32) (items []*pluginv1.WatchSyncRemoteState, last *pluginv1.WatchSyncListRemoteStateResponse, pages int) {
+	t.Helper()
+	return syncKind(t, server, watchedKind, cursor, size)
+}
+
+// syncKind reads every page, as Silo does and with its rules.
+func syncKind(t *testing.T, server *Server, kind pluginv1.WatchSyncRemoteStateKind, cursor string, size int32) (items []*pluginv1.WatchSyncRemoteState, last *pluginv1.WatchSyncListRemoteStateResponse, pages int) {
 	t.Helper()
 	var tokens []string
 	token := ""
 	for {
-		response := listState(server, cursor, token, size)
+		response := listKind(server, kind, cursor, token, size)
 		if response.GetFault() != nil {
 			t.Fatalf("fault = %v", response.GetFault())
 		}
@@ -56,7 +68,7 @@ func syncWatched(t *testing.T, server *Server, cursor string, size int32) (items
 			t.Fatalf("%d items on a page of %d", len(response.GetItems()), size)
 		}
 		if response.GetCompleteSnapshot() {
-			t.Fatal("a watch that is missing here must not count as removed")
+			t.Fatal("a title that is missing here must not count as removed")
 		}
 		items, pages, token = append(items, response.GetItems()...), pages+1, response.GetNextPageToken()
 		if token == "" {
