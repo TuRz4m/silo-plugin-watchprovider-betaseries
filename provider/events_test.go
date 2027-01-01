@@ -47,6 +47,13 @@ func apply(t *testing.T, server *Server, events ...*pluginv1.WatchSyncEvent) *pl
 	return applyAs(t, server, authContext(), events...)
 }
 
+// withOldHistory is a connection that also sends plays from before it.
+func withOldHistory() *pluginv1.WatchSyncAuthenticatedContext {
+	authenticated := authContext()
+	authenticated.ConnectionSettings = map[string]string{settingSendOldHistory: "true"}
+	return authenticated
+}
+
 func wantStatuses(t *testing.T, response *pluginv1.WatchSyncApplyEventsResponse, want ...pluginv1.WatchSyncApplyStatus) {
 	t.Helper()
 	if response.GetFault() != nil || len(response.GetResults()) != len(want) {
@@ -86,8 +93,8 @@ func TestApplyEventsDecidesWhatToSend(t *testing.T) {
 		{"playback start", operation(pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SCROBBLE_START, false), noChange, false},
 		{"playback pause", operation(pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SCROBBLE_PAUSE, false), noChange, false},
 		{"marked watched", watchedEvent("1", "10414192"), applied, true},
-		{"old history", event(func(e *pluginv1.WatchSyncEvent) { e.OccurredAt = timestamppb.New(connectedAt.AddDate(-3, 0, 0)) }), applied, true},
-		{"watched without a date", event(func(e *pluginv1.WatchSyncEvent) { e.OccurredAt = nil }), applied, true},
+		{"old history", event(func(e *pluginv1.WatchSyncEvent) { e.OccurredAt = timestamppb.New(connectedAt.AddDate(-3, 0, 0)) }), rejected, false},
+		{"watched without a date", event(func(e *pluginv1.WatchSyncEvent) { e.OccurredAt = nil }), rejected, false},
 		{"unmarked", operation(pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_MARK_UNWATCHED, false), rejected, false},
 		{"a whole show", event(func(e *pluginv1.WatchSyncEvent) {
 			e.Media.MediaType = pluginv1.WatchSyncMediaType_WATCH_SYNC_MEDIA_TYPE_SERIES
@@ -115,14 +122,15 @@ func TestOldHistorySwitch(t *testing.T) {
 	playback := watchedEvent("4", "4")
 	playback.Operation, playback.Completed = scrobbleStop, true
 
-	off := authContext()
-	off.ConnectionSettings = map[string]string{settingSendOldHistory: "false"}
-	response := applyAs(t, newTestServer(newFakeBetaSeries(t).URL), off, old, undated, atConnection, playback)
-	wantStatuses(t, response, rejected, rejected, applied, applied)
+	// Older versions of Silo send no setting at all.
+	for _, settings := range []map[string]string{nil, {settingSendOldHistory: "false"}} {
+		off := authContext()
+		off.ConnectionSettings = settings
+		response := applyAs(t, newTestServer(newFakeBetaSeries(t).URL), off, old, undated, atConnection, playback)
+		wantStatuses(t, response, rejected, rejected, applied, applied)
+	}
 
-	on := authContext()
-	on.ConnectionSettings = map[string]string{settingSendOldHistory: "true"}
-	wantStatuses(t, applyAs(t, newTestServer(newFakeBetaSeries(t).URL), on, old), applied)
+	wantStatuses(t, applyAs(t, newTestServer(newFakeBetaSeries(t).URL), withOldHistory(), old, undated), applied, applied)
 }
 
 func TestApplyEventsHandlesFailures(t *testing.T) {

@@ -56,7 +56,7 @@ func (s *Server) ApplyEvents(ctx context.Context, request *pluginv1.WatchSyncApp
 	defer cancel()
 	current := &batch{
 		conn:       conn,
-		oldHistory: request.GetContext().GetConnectionSettings()[settingSendOldHistory] != "false",
+		oldHistory: request.GetContext().GetConnectionSettings()[settingSendOldHistory] == "true",
 		deadline:   s.now().Add(batchBudget),
 		marked:     map[string]bool{},
 	}

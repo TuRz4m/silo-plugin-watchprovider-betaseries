@@ -25,12 +25,19 @@ const (
 type listCheckpoint struct {
 	MemberID int               `json:"member"`
 	Titles   map[string]string `json:"titles"`
+	// Waiting are the titles not to request while they are on a platform of the
+	// member.
+	Waiting []string `json:"waiting,omitempty"`
+	// Backlog are the titles that the first sync could not read. They are not new.
+	Backlog []string `json:"backlog,omitempty"`
 }
 
 // listPlan is the page token: the changes left to give, and the cursor to return
 // at the end.
 type listPlan struct {
 	Next       listCheckpoint `json:"next"`
+	Rules      requestRules   `json:"rules"`
+	IsFirst    bool           `json:"first,omitempty"` // Silo requests nothing of its first import
 	Removed    []string       `json:"removed,omitempty"`
 	Added      []string       `json:"added,omitempty"` // the oldest first
 	Unreadable int            `json:"unreadable,omitempty"`
@@ -51,7 +58,7 @@ func (s *Server) watchlistPage(ctx context.Context, conn connection, request *pl
 		return nil, err
 	}
 	if token == "" {
-		if plan, err = s.planWatchlist(ctx, conn, request.GetCursor(), account.ID); err != nil {
+		if plan, err = s.planWatchlist(ctx, conn, request, account.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -76,18 +83,24 @@ func (s *Server) watchlistPage(ctx context.Context, conn connection, request *pl
 
 // planWatchlist compares the watchlist with the previous checkpoint. For another
 // member it starts over, and leaves in Silo what the previous one had.
-func (s *Server) planWatchlist(ctx context.Context, conn connection, cursor string, memberID int) (listPlan, error) {
+func (s *Server) planWatchlist(ctx context.Context, conn connection, request *pluginv1.WatchSyncListRemoteStateRequest, memberID int) (listPlan, error) {
 	var previous listCheckpoint
-	if json.Unmarshal([]byte(cursor), &previous) != nil || previous.MemberID != memberID {
-		previous = listCheckpoint{}
+	plan := listPlan{IsFirst: request.GetCursor() == ""}
+	if json.Unmarshal([]byte(request.GetCursor()), &previous) != nil || previous.MemberID != memberID {
+		// For Silo, the titles of another member are all new.
+		previous, plan.Rules = listCheckpoint{}, requestRules{None: !plan.IsFirst}
+	} else {
+		var err error
+		if plan.Rules, err = s.readRequestRules(ctx, conn, request.GetContext().GetConnectionSettings()); err != nil {
+			return listPlan{}, err
+		}
 	}
-	titles, isComplete, err := s.listWatchlist(ctx, conn)
+	titles, isComplete, err := s.listWatchlist(ctx, conn, plan.IsFirst)
 	if err != nil {
 		return listPlan{}, err
 	}
-	var plan listPlan
 	for key, added := range titles {
-		if before, known := previous.Titles[key]; !known || before != added {
+		if before, known := previous.Titles[key]; !known || before != added || !plan.Rules.None && slices.Contains(previous.Waiting, key) {
 			plan.Added = append(plan.Added, key)
 		}
 	}
@@ -103,7 +116,9 @@ func (s *Server) planWatchlist(ctx context.Context, conn connection, cursor stri
 	}
 	slices.SortFunc(plan.Added, func(a, b string) int { return cmp.Or(cmp.Compare(titles[a], titles[b]), cmp.Compare(a, b)) })
 	slices.Sort(plan.Removed)
-	plan.Next = listCheckpoint{MemberID: memberID, Titles: titles}
+	plan.Next = listCheckpoint{
+		MemberID: memberID, Titles: titles, Waiting: without(previous.Waiting, plan.Removed...), Backlog: without(previous.Backlog, plan.Removed...),
+	}
 	if len(plan.Removed) > 0 {
 		// A token refused meanwhile would make the lists look empty.
 		if _, err := s.fetchMember(ctx, conn); err != nil {
@@ -114,8 +129,9 @@ func (s *Server) planWatchlist(ctx context.Context, conn connection, cursor stri
 }
 
 // listWatchlist returns when each title was added, and whether BetaSeries listed
-// as many titles as it says there are.
-func (s *Server) listWatchlist(ctx context.Context, conn connection) (map[string]string, bool, error) {
+// as many titles as it says there are. A first sync needs a real answer: what it
+// misses would be new for the next one, and requested.
+func (s *Server) listWatchlist(ctx context.Context, conn connection, isFirst bool) (map[string]string, bool, error) {
 	shows, err := s.listShows(ctx, conn)
 	if err != nil {
 		return nil, false, err
@@ -123,6 +139,9 @@ func (s *Server) listWatchlist(ctx context.Context, conn connection) (map[string
 	movies, err := s.listMovies(ctx, conn, stateToWatch)
 	if err != nil {
 		return nil, false, err
+	}
+	if isFirst && (shows.total == noTotal || movies.total == noTotal) {
+		return nil, false, &apiFailure{kind: failureUnavailable}
 	}
 	titles := make(map[string]string, len(shows.shows)+len(movies.movies))
 	for _, show := range shows.shows {
@@ -140,19 +159,29 @@ func (s *Server) listWatchlist(ctx context.Context, conn connection) (map[string
 // describe are left to the next sync.
 func (s *Server) readAdded(ctx context.Context, conn connection, plan listPlan, count int) ([]*pluginv1.WatchSyncRemoteState, listPlan, error) {
 	wanted := plan.Added[:count]
-	found := map[string]*pluginv1.WatchSyncMedia{}
+	found := map[string]described{}
 	for _, describe := range []describer{s.describeShows, s.describeMovies} {
 		if err := s.describeEach(ctx, conn, describe, wanted, found); err != nil {
 			return nil, plan, err
 		}
 	}
+	if plan.IsFirst && (lacksAll(wanted, showKey, found) || lacksAll(wanted, movieKey, found)) {
+		return nil, plan, &apiFailure{kind: failureUnavailable}
+	}
 	var items []*pluginv1.WatchSyncRemoteState
 	titles := maps.Clone(plan.Next.Titles)
 	for _, key := range wanted {
-		media := found[key]
-		if media == nil {
+		title, isFound := found[key]
+		if !isFound {
 			plan.Unreadable++
 			titles[key] = "" // it differs, so it is read again, and its removal is still noticed
+			if plan.IsFirst {
+				plan.Next.Backlog = append(slices.Clone(plan.Next.Backlog), key)
+			}
+			continue
+		}
+		var media *pluginv1.WatchSyncMedia
+		if media, plan = plan.offer(key, title, s.now()); media == nil {
 			continue
 		}
 		listed := &pluginv1.WatchSyncRemoteListState{}
@@ -165,13 +194,32 @@ func (s *Server) readAdded(ctx context.Context, conn connection, plan listPlan, 
 	return items, plan, nil
 }
 
+// lacksAll reports whether none of several titles of a kind could be read.
+func lacksAll(keys []string, prefix string, found map[string]described) bool {
+	wanted := 0
+	for _, key := range keys {
+		if _, isFound := found[key]; strings.HasPrefix(key, prefix) {
+			if isFound {
+				return false
+			}
+			wanted++
+		}
+	}
+	return wanted > 1
+}
+
+// without returns keys without some of them.
+func without(keys []string, some ...string) []string {
+	return slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return slices.Contains(some, key) })
+}
+
 // describer adds to found the titles of its kind among keys.
-type describer func(ctx context.Context, conn connection, keys []string, found map[string]*pluginv1.WatchSyncMedia) error
+type describer func(ctx context.Context, conn connection, keys []string, found map[string]described) error
 
 // describeEach asks for the titles together, or one by one if that fails, so that
 // one bad title does not hide the others. An error means that BetaSeries itself
 // is the problem.
-func (s *Server) describeEach(ctx context.Context, conn connection, describe describer, keys []string, found map[string]*pluginv1.WatchSyncMedia) error {
+func (s *Server) describeEach(ctx context.Context, conn connection, describe describer, keys []string, found map[string]described) error {
 	err := describe(ctx, conn, keys, found)
 	if err == nil {
 		return nil
@@ -189,31 +237,35 @@ func (s *Server) describeEach(ctx context.Context, conn connection, describe des
 	return nil
 }
 
-func (s *Server) describeShows(ctx context.Context, conn connection, keys []string, found map[string]*pluginv1.WatchSyncMedia) error {
+func (s *Server) describeShows(ctx context.Context, conn connection, keys []string, found map[string]described) error {
 	var answer struct {
 		Shows []struct {
 			ID looseInt `json:"id"`
 			showDetails
+			Platforms offers `json:"platforms"`
 		} `json:"shows"`
 	}
 	if err := s.describe(ctx, conn, "/shows/display", keys, showKey, &answer); err != nil {
 		return err
 	}
 	for _, show := range answer.Shows {
-		found[showKey+strconv.Itoa(int(show.ID))] = show.media()
+		found[showKey+strconv.Itoa(int(show.ID))] = described{show.media(), show.Platforms}
 	}
 	return nil
 }
 
-func (s *Server) describeMovies(ctx context.Context, conn connection, keys []string, found map[string]*pluginv1.WatchSyncMedia) error {
+func (s *Server) describeMovies(ctx context.Context, conn connection, keys []string, found map[string]described) error {
 	var answer struct {
-		Movies []listedMovie `json:"movies"`
+		Movies []struct {
+			listedMovie
+			Platforms offers `json:"platforms_svod"`
+		} `json:"movies"`
 	}
 	if err := s.describe(ctx, conn, "/movies/movie", keys, movieKey, &answer); err != nil {
 		return err
 	}
 	for _, movie := range answer.Movies {
-		found[movieKey+strconv.Itoa(int(movie.ID))] = movie.media()
+		found[movieKey+strconv.Itoa(int(movie.ID))] = described{movie.media(), movie.Platforms}
 	}
 	return nil
 }

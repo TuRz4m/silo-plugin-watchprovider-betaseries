@@ -44,7 +44,7 @@ func TestWatchDatesAreInParisTime(t *testing.T) {
 		fake := newFakeBetaSeries(t)
 		episode, movie := watchedEvent("1", "2"), movieEvent("2")
 		episode.OccurredAt, movie.OccurredAt = timestamppb.New(occurred), timestamppb.New(occurred)
-		apply(t, newTestServer(fake.URL), episode, movie)
+		applyAs(t, newTestServer(fake.URL), withOldHistory(), episode, movie)
 		if got := []string{fake.episodes["2"].date, fake.movies["tmdb_id=1003596"].date}; got[0] != want || got[1] != want {
 			t.Errorf("%s was sent as %v, want %q", when, got, want)
 		}
@@ -55,7 +55,7 @@ func TestUndatedWatchIsSentWithoutADate(t *testing.T) {
 	fake := newFakeBetaSeries(t)
 	event := watchedEvent("1", "2")
 	event.OccurredAt = nil
-	apply(t, newTestServer(fake.URL), event)
+	applyAs(t, newTestServer(fake.URL), withOldHistory(), event)
 	if fake.received(markEpisode)[0].values.Has("date") {
 		t.Error("a date was invented")
 	}

@@ -3,6 +3,7 @@ package provider
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -17,6 +18,8 @@ type fakeShow struct {
 	outside  bool // not in the account
 	favorite bool
 	added    string
+	// platforms is what BetaSeries says about where to watch it, if anything.
+	platforms any
 }
 
 type fakeWatch struct {
@@ -26,6 +29,7 @@ type fakeWatch struct {
 	date                       any // text, or nil
 	rewatches                  []string
 	favorite                   bool
+	platforms                  any
 }
 
 func (w fakeWatch) rewatch() map[string]any {
@@ -51,7 +55,7 @@ func (f *fakeBetaSeries) answerLibrary(route string, values url.Values) *answer 
 			}
 			return map[string]any{
 				"id": show.id, "title": show.title, "creation": "2005", "thetvdb_id": 1000 + show.id, "themoviedb_id": 2000 + show.id, "imdb_id": "tt" + strconv.Itoa(3000+show.id),
-				"in_account": !show.outside, "user": map[string]any{"favorited": show.favorite},
+				"platforms": show.platforms, "in_account": !show.outside, "user": map[string]any{"favorited": show.favorite},
 			}
 		})
 	case "GET /movies/movie":
@@ -64,6 +68,12 @@ func (f *fakeBetaSeries) answerLibrary(route string, values url.Values) *answer 
 			}
 			return nil
 		})
+	case "GET /platforms/services":
+		services := []any{}
+		for _, id := range []int{1, 3, 246} {
+			services = append(services, map[string]any{"id": id, "name": "Platform", "subscribed": slices.Contains(f.subscribed, id) && !f.refused})
+		}
+		return success("services", services)
 	case "GET /shows/favorites", "GET /movies/favorites":
 		return f.listFavorites(route, values)
 	case "POST /shows/show":
@@ -126,6 +136,7 @@ func (w fakeWatch) describe(status int, summary bool) map[string]any {
 	described := map[string]any{"id": w.id, "title": w.title, "user": map[string]any{"status": status, "date": w.date, "rewatch": w.rewatch(), "favorited": w.favorite}}
 	if !summary {
 		described["tmdb_id"], described["imdb_id"], described["production_year"] = 5000+w.id, "tt"+strconv.Itoa(6000+w.id), 1998
+		described["platforms_svod"] = w.platforms
 	}
 	return described
 }

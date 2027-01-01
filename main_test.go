@@ -47,14 +47,6 @@ func TestLoginIsByDeviceCode(t *testing.T) {
 	}
 }
 
-func TestOldHistorySwitchIsOnByDefault(t *testing.T) {
-	settings := loadCapability(t).GetWatchSyncProvider().GetConnectionSettings()
-	if len(settings) != 1 || settings[0].GetKey() != "send_old_history" || !settings[0].GetDefaultValue().GetBoolValue() ||
-		settings[0].GetType() != pluginv1.WatchSyncConnectionSettingType_WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN {
-		t.Fatalf("settings = %v", settings)
-	}
-}
-
 func containsWord(text string, words ...string) bool {
 	for _, word := range strings.Fields(strings.ToLower(text)) {
 		if slices.Contains(words, strings.Trim(word, ".,:;*()")) {
@@ -62,6 +54,20 @@ func containsWord(text string, words ...string) bool {
 		}
 	}
 	return false
+}
+
+func TestSettingsAndTheirDefaults(t *testing.T) {
+	want := map[string]bool{"send_old_history": false, "request_missing_titles": true, "skip_my_platforms": false}
+	settings := loadCapability(t).GetWatchSyncProvider().GetConnectionSettings()
+	if len(settings) != len(want) {
+		t.Fatalf("%d settings, want %d", len(settings), len(want))
+	}
+	for _, setting := range settings {
+		if value, known := want[setting.GetKey()]; !known || setting.GetDefaultValue().GetBoolValue() != value ||
+			setting.GetType() != pluginv1.WatchSyncConnectionSettingType_WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN {
+			t.Errorf("%s is declared as %v", setting.GetKey(), setting)
+		}
+	}
 }
 
 // The plugin is in French only, like the site it is for.

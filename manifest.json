@@ -1,6 +1,6 @@
 {
   "plugin_id": "turz4m.watchprovider.betaseries",
-  "version": "0.3.0-beta.5",
+  "version": "0.3.0-beta.6",
   "checksum": "__CHECKSUM__",
   "silo_api_version": "v1",
   "supported_platforms": [
@@ -45,9 +45,23 @@
           {
             "key": "send_old_history",
             "label": "Envoyer l'ancien historique",
-            "description": "Envoie aussi ce que vous avez vu avant la connexion. Pour ne pas l'envoyer, désactivez ce réglage juste après la connexion, avant la première synchronisation.",
+            "description": "Envoie aussi ce que vous avez vu dans Silo avant la connexion. Activez ce réglage juste après la connexion, avant la première synchronisation : ensuite, il faut déconnecter le profil et le reconnecter.",
+            "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
+            "default_value": false
+          },
+          {
+            "key": "request_missing_titles",
+            "label": "Demander les titres absents de la bibliothèque",
+            "description": "Les films et séries que vous ajoutez sur BetaSeries sont demandés dans Silo, si les demandes y sont activées. Sinon, seuls ceux de la bibliothèque rejoignent votre liste à voir.",
             "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
             "default_value": true
+          },
+          {
+            "key": "skip_my_platforms",
+            "label": "Ne pas demander ce qui est sur mes plateformes",
+            "description": "Ignore les titres absents de la bibliothèque mais disponibles sur une plateforme que vous avez cochée sur BetaSeries. Ils sont demandés s'ils la quittent, ou si vous désactivez ce réglage.",
+            "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
+            "default_value": false
           }
         ]
       }
@@ -58,7 +72,7 @@
     "display_name": "BetaSeries",
     "summary": "Synchronise ce que vous regardez, vos favoris et votre liste à voir avec BetaSeries.",
     "description_markdown": "Synchronise Silo avec [BetaSeries](https://www.betaseries.com), dans un compte propre à chaque profil :\n\n- les films et épisodes que vous terminez ou marquez comme vus dans Silo sont marqués comme vus sur BetaSeries, avec leur date ;\n- ce que vous avez vu sur BetaSeries est importé dans Silo ;\n- les films et séries ajoutés à vos favoris d'un côté le sont aussi de l'autre. Les retraits suivent si vous activez **Synchroniser les retraits des favoris** ;\n- les films à voir et les séries de votre compte, sauf celles archivées, rejoignent votre liste à voir. Les retirer de BetaSeries ne les retire pas encore de Silo.",
-    "setup_markdown": "1. Dans Silo, ouvrez **Fournisseurs de suivi** dans les paramètres de votre profil et connectez **BetaSeries**. Un code s'affiche.\n2. Ouvrez [betaseries.com/device](https://www.betaseries.com/device), connectez-vous à votre compte et saisissez le code.\n3. Revenez dans Silo et confirmez.\n\nL'ancien historique est envoyé par défaut. Pour l'éviter, désactivez **Envoyer l'ancien historique** juste après la connexion, avant la première synchronisation.",
+    "setup_markdown": "1. Dans Silo, ouvrez **Fournisseurs de suivi** dans les paramètres de votre profil et connectez **BetaSeries**. Un code s'affiche.\n2. Ouvrez [betaseries.com/device](https://www.betaseries.com/device), connectez-vous à votre compte et saisissez le code.\n3. Revenez dans Silo et confirmez.\n\nCe que vous avez vu dans Silo avant la connexion n'est pas envoyé. Pour l'envoyer, activez **Envoyer l'ancien historique** juste après la connexion, avant la première synchronisation.",
     "homepage_url": "https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries",
     "source_url": "https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries",
     "support_url": "https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries/issues",

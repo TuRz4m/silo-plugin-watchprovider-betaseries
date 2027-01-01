@@ -45,7 +45,9 @@ Les nouvelles versions de test arrivent par le même catalogue. La version de te
 2. Ouvrez [betaseries.com/device](https://www.betaseries.com/device), connectez-vous à votre compte et saisissez le code.
 3. Revenez dans Silo et confirmez.
 
-L'historique déjà présent dans Silo est envoyé à la première synchronisation. Pour l'éviter, désactivez **Envoyer l'ancien historique** juste après la connexion. Vous pouvez aussi désactiver **Importer l'historique de visionnage** ou **Synchroniser la liste à voir**.
+L'historique déjà présent dans Silo n'est pas envoyé. Pour l'envoyer, activez **Envoyer l'ancien historique** juste après la connexion, avant la première synchronisation. Ensuite, il faut déconnecter le profil et le reconnecter.
+
+Vous pouvez aussi désactiver **Importer l'historique de visionnage** ou **Synchroniser la liste à voir**.
 
 Vos favoris sont envoyés aussi, et leurs séries ajoutées à votre compte BetaSeries. Pour l'éviter, désactivez **Synchroniser les favoris**.
 
@@ -56,12 +58,16 @@ Silo chiffre l'accès à votre compte, et l'extension ne l'écrit jamais dans le
 Silo peut créer une demande pour chaque titre de votre liste à voir absent de la bibliothèque. Ajoutez un film « à voir » ou une série sur BetaSeries : la demande apparaît à la synchronisation suivante, avec la mention « via la liste à voir ».
 
 - Les demandes doivent être activées, ainsi que **Demander les titres ajoutés à une liste à voir** dans leurs paramètres. Chaque profil peut refuser avec **Demander les titres ajoutés à ma liste à voir**.
+- Dans les réglages BetaSeries du profil, deux options choisissent ce qui est demandé :
+  - **Demander les titres absents de la bibliothèque**, activée par défaut. Sans elle, un titre absent n'est pas demandé, mais ne rejoint pas non plus la liste à voir, même s'il arrive plus tard dans la bibliothèque. Pour le garder dans la liste, utilisez plutôt le réglage de Silo ci-dessus. Attention : le réactiver demande d'un coup les titres ajoutés entre-temps.
+  - **Ne pas demander ce qui est sur mes plateformes**, désactivée par défaut. Elle utilise les plateformes cochées dans votre compte BetaSeries. Un titre absent de la bibliothèque mais disponible sur l'une d'elles, même en partie, n'est ni demandé ni ajouté à la liste à voir. Il l'est s'il quitte vos plateformes, ou si vous désactivez l'option.
+- Ces options n'annulent aucune demande déjà faite. BetaSeries annonce parfois un film sur une plateforme avant qu'on puisse le regarder en France ; vous pouvez alors le demander vous-même dans Silo.
 - Les titres déjà présents à la première synchronisation rejoignent la liste à voir sans être demandés.
 - Les demandes attendent votre accord, sauf si l'approbation automatique est activée.
 
 ## Venir de la version 0.2.0
 
-Connectez à nouveau chaque profil avec un code : l'URL du webhook ne sert plus. Les visionnages que la 0.2.0 avait refusés parce qu'ils dataient d'avant la connexion sont alors envoyés, sauf si vous désactivez **Envoyer l'ancien historique**.
+Connectez à nouveau chaque profil avec un code : l'URL du webhook ne sert plus. Pour envoyer aussi les visionnages que la 0.2.0 avait refusés parce qu'ils dataient d'avant la connexion, déconnectez d'abord le profil, puis activez **Envoyer l'ancien historique** dès qu'il est reconnecté.
 
 Un visionnage envoyé par la 0.2.0 peut apparaître deux fois dans l'historique de Silo après l'import, si BetaSeries l'a enregistré à quelques secondes d'écart.
 
@@ -71,7 +77,7 @@ Un visionnage envoyé par la 0.2.0 peut apparaître deux fois dans l'historique 
 - **Il manque un épisode :** BetaSeries le reconnaît à son identifiant TVDB, ou à celui de la série avec le numéro de l'épisode. Vérifiez qu'ils sont présents dans Silo.
 - **Il manque un film :** même chose avec son identifiant IMDb ou TMDB.
 - **Il manque une demande :** le titre doit avoir un identifiant TMDB sur BetaSeries.
-- **« BetaSeries refuse cette connexion » :** déconnectez le profil, puis reconnectez-le.
+- **« BetaSeries refuse cette connexion » :** déconnectez le profil, puis reconnectez-le. Pour ne pas perdre ce que vous avez vu entre-temps, activez aussitôt **Envoyer l'ancien historique** : ce qui est déjà vu sur BetaSeries n'est pas modifié.
 - **« Le service de connexion est privé » :** voir l'avertissement en haut de cette page.
 
 ## Le service de connexion

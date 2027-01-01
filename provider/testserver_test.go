@@ -59,6 +59,7 @@ type fakeBetaSeries struct {
 	otherMovies   []fakeWatch    // not in the account
 	hidden        map[string]int // "shows" or "movies" in the totals but not in the lists
 	refused       bool           // the token is no longer valid
+	subscribed    []int          // the member's platforms
 	// intercept can answer in place of the API. n counts the calls to a route.
 	intercept func(route string, values url.Values, n int) *answer
 	header    http.Header
