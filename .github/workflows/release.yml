@@ -1,0 +1,52 @@
+name: Release
+
+# To release: set "version" in manifest.json on main, then push the tag
+# v<version>. Silo servers find the new version through catalog.json.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION_TAG: ${{ github.ref_name }}
+      REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check that the tag matches manifest.json
+        run: |
+          expected="v$(jq -r .version manifest.json)"
+          if [ "$VERSION_TAG" != "$expected" ]; then
+            echo "Tag $VERSION_TAG does not match manifest.json ($expected)." >&2
+            exit 1
+          fi
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: Build
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          version="${VERSION_TAG#v}"
+          mkdir dist
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH="$arch" go build -trimpath \
+              -ldflags "-s -w -X main.version=$version" -o "dist/plugin-linux-$arch" .
+          done
+          go run ./cmd/catalog -version "$version" -repo "$REPO_URL" -dist dist
+          (cd dist && sha256sum plugin-linux-* > checksums.txt)
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$VERSION_TAG" --verify-tag --generate-notes dist/*

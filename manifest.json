@@ -1,0 +1,63 @@
+{
+  "plugin_id": "turz4m.watchprovider.betaseries",
+  "version": "0.1.0",
+  "checksum": "__CHECKSUM__",
+  "silo_api_version": "v1",
+  "supported_platforms": [
+    { "os": "linux", "arch": "amd64" },
+    { "os": "linux", "arch": "arm64" }
+  ],
+  "capabilities": [
+    {
+      "type": "watch_sync_provider.v1",
+      "id": "betaseries",
+      "display_name": "BetaSeries",
+      "description": "Marks movies and episodes as watched on BetaSeries. In the API key field, paste the webhook URL from the Plex section of your BetaSeries preferences.",
+      "config_schema": [
+        {
+          "key": "betaseries",
+          "title": "Your BetaSeries account",
+          "description": "Both values come from the Plex section of your BetaSeries preferences. Paste the webhook URL in the API key field.",
+          "json_schema": "{\"type\":\"object\",\"properties\":{\"plex_username\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":100}},\"required\":[\"plex_username\"],\"additionalProperties\":false}",
+          "required": true,
+          "admin_form": {
+            "fields": [
+              {
+                "key": "plex_username",
+                "label": "Plex username",
+                "description": "Type it exactly as it appears in your BetaSeries preferences. BetaSeries silently ignores watches sent under another name.",
+                "control": "ADMIN_FORM_CONTROL_TEXT",
+                "required": true
+              }
+            ]
+          }
+        }
+      ],
+      "watch_sync_provider": {
+        "auth_methods": ["WATCH_SYNC_AUTH_METHOD_API_KEY"],
+        "export_watched": true,
+        "scrobble_playback": true,
+        "supported_media_types": [
+          "WATCH_SYNC_MEDIA_TYPE_MOVIE",
+          "WATCH_SYNC_MEDIA_TYPE_EPISODE"
+        ],
+        "external_id_namespaces": ["tvdb", "imdb", "tmdb"],
+        "max_batch_size": 50
+      }
+    }
+  ],
+  "category": "Watch Providers",
+  "presentation": {
+    "display_name": "BetaSeries",
+    "summary": "Marks what you watch in Silo as watched on BetaSeries.",
+    "description_markdown": "Sends finished movies and episodes, and items you mark as watched, to BetaSeries through the webhook it offers for Plex. Only watches made after connecting are sent. Nothing is imported from BetaSeries.",
+    "setup_markdown": "1. Open [your BetaSeries preferences](https://www.betaseries.com/membre/moi/prefs) and go to the **Plex** section.\n2. In Silo, connect BetaSeries for your profile. Paste the webhook URL in the **API key** field and enter the **Plex username** exactly as BetaSeries shows it.\n3. Finish an episode and check that BetaSeries marks it as watched. BetaSeries reports no error for a wrong URL or username, so this is the only way to be sure.",
+    "homepage_url": "https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries",
+    "source_url": "https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries",
+    "support_url": "https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries/issues",
+    "changelog_url": "https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries/releases",
+    "publisher_name": "TuRz4m",
+    "publisher_url": "https://github.com/TuRz4m",
+    "license_spdx": "MIT"
+  }
+}
