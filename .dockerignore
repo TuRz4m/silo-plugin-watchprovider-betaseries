@@ -1,0 +1,9 @@
+# Only what the relay's image needs. Secrets must never reach the build.
+*
+!go.mod
+!go.sum
+!cmd/relay
+!relay
+**/.env
+**/.env.*
+**/*_test.go

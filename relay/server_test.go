@@ -194,14 +194,14 @@ func TestUnreachableUpstream(t *testing.T) {
 
 func TestTokenRefusesInvalidRequests(t *testing.T) {
 	for name, body := range map[string]string{
-		"empty":       "",
-		"no code":     `{}`,
-		"not JSON":    `device_code=` + testDeviceCode,
-		"short code":  `{"device_code":"abc"}`,
-		"spaces":      `{"device_code":"device code 0123456789"}`,
-		"two values":  deviceBody + deviceBody,
-		"huge":        `{"device_code":"` + strings.Repeat("a", 5000) + `"}`,
-		"padded":      deviceBody + strings.Repeat(" ", 5000),
+		"empty":      "",
+		"no code":    `{}`,
+		"not JSON":   `device_code=` + testDeviceCode,
+		"short code": `{"device_code":"abc"}`,
+		"spaces":     `{"device_code":"device code 0123456789"}`,
+		"two values": deviceBody + deviceBody,
+		"huge":       `{"device_code":"` + strings.Repeat("a", 5000) + `"}`,
+		"padded":     deviceBody + strings.Repeat(" ", 5000),
 	} {
 		t.Run(name, func(t *testing.T) {
 			relay := newRelay(t, 200, "")

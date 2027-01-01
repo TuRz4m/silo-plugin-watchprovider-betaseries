@@ -18,7 +18,8 @@ const (
 	envTrustedProxies   = "RELAY_TRUSTED_PROXIES"
 	envAddr             = "RELAY_ADDR"
 
-	defaultAddr = ":8080"
+	// DefaultAddr is where the relay listens unless RELAY_ADDR says otherwise.
+	DefaultAddr = ":8080"
 )
 
 // Config holds the relay's settings.
@@ -54,7 +55,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	}
 	addr := get(envAddr)
 	if addr == "" {
-		addr = defaultAddr
+		addr = DefaultAddr
 	}
 	return Config{ClientID: clientID, ClientSecret: secret, Addr: addr, Access: access, TrustedProxies: proxies}, nil
 }

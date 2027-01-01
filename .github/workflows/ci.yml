@@ -18,3 +18,41 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test -race -cover ./...
+
+  relay:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: relay
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The image refuses to start without settings
+        run: |
+          touch .env
+          docker compose build
+          if docker run --rm silo-betaseries-relay > out.txt; then exit 1; fi
+          grep BETASERIES_CLIENT_ID out.txt
+      - name: The container is healthy and closed to strangers
+        run: |
+          cp .env.example .env
+          sed -i 's/^BETASERIES_CLIENT_ID=.*/&fake-key/; s/^BETASERIES_CLIENT_SECRET=.*/&fake-secret/; s/^RELAY_ALLOWED_IPS=.*/&192.0.2.1/' .env
+          docker compose up -d --wait --wait-timeout 60
+          check() {
+            want="$1"; shift
+            got="$(curl -s -o /dev/null -w '%{http_code}' "$@")"
+            echo "$got (expected $want): $*"
+            [ "$got" = "$want" ]
+          }
+          url=http://127.0.0.1:8080
+          check 200 "$url/healthz"
+          check 404 -X POST "$url/oauth/access_token"
+          check 403 -X POST "$url/v1/device"
+          check 403 -X POST -H 'X-Forwarded-For: 198.51.100.9' "$url/v1/device"
+          check 403 -X POST -H 'X-Forwarded-For: 192.0.2.1, 198.51.100.9' "$url/v1/device"
+          # The allowed address gets past the access list, to an invalid request.
+          check 400 -X POST -H 'X-Forwarded-For: 192.0.2.1' "$url/v1/token"
+          docker compose logs relay | tee logs.txt
+          grep -q 'client=198.51.100.9' logs.txt
+          if grep -q 'fake-secret' logs.txt; then exit 1; fi
