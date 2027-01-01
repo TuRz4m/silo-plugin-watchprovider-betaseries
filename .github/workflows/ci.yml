@@ -58,9 +58,6 @@ jobs:
           if grep -q 'fake-secret' logs.txt; then exit 1; fi
       - name: A proxy in another Docker network is recognised
         run: |
-          host_ip="$(hostname -I | cut -d' ' -f1)"
-          sed -i "s/^RELAY_HOST_IP=.*/RELAY_HOST_IP=$host_ip/" .env
-          docker compose up -d --wait --wait-timeout 60
           docker network create proxy
           check() {
             want="$1"; shift
@@ -68,9 +65,15 @@ jobs:
             echo "$got (expected $want): $*"
             [ "$got" = "$want" ]
           }
-          # 400 is past the access list, for an invalid request.
-          check 400 -H 'X-Forwarded-For: 192.0.2.1'
-          check 403 -H 'X-Forwarded-For: 198.51.100.9'
-          check 403 -H 'X-Forwarded-For: 192.0.2.1, 198.51.100.9'
-          check 403
+          # Docker's own address on the host, then the host's network address.
+          for host_ip in 172.17.0.1 "$(hostname -I | cut -d' ' -f1)"; do
+            echo "RELAY_HOST_IP=$host_ip"
+            sed -i "s/^RELAY_HOST_IP=.*/RELAY_HOST_IP=$host_ip/" .env
+            docker compose up -d --wait --wait-timeout 60
+            # 400 is past the access list, for an invalid request.
+            check 400 -H 'X-Forwarded-For: 192.0.2.1'
+            check 403 -H 'X-Forwarded-For: 198.51.100.9'
+            check 403 -H 'X-Forwarded-For: 192.0.2.1, 198.51.100.9'
+            check 403
+          done
           docker compose logs relay

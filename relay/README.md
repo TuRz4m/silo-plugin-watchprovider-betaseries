@@ -47,13 +47,17 @@ The proxy must tell the relay who the visitor is, in the `X-Forwarded-For` heade
   proxy_set_header X-Forwarded-For $remote_addr;
   ```
 
-The relay believes this header only from the addresses in `RELAY_TRUSTED_PROXIES`. Never open port 8020 on your router: visitors must come through the proxy.
+The relay believes this header only from the addresses in `RELAY_TRUSTED_PROXIES`. Visitors must come through the proxy, so port 8020 must not be reachable from the internet. From another network, `curl http://your-relay.example:8020/healthz` must fail.
 
 ### Nginx Proxy Manager
 
 The proxy only needs your server's address and port 8020. It doesn't have to join the relay's network.
 
-1. In the relay's `.env`, set `RELAY_HOST_IP` to the local address of the relay's machine, such as `192.168.1.20`. Don't use `0.0.0.0`.
+1. In the relay's `.env`, set `RELAY_HOST_IP`:
+   - Proxy in Docker on the same machine: `172.17.0.1`. This is the machine's own address for Docker, and nobody can reach it from outside.
+   - Proxy on another machine: the local address of the relay's machine, such as `192.168.1.20`.
+
+   Never use `0.0.0.0` or a public address: port 8020 would be open to the internet. A firewall such as `ufw` doesn't help, because Docker bypasses it.
 
 2. Set `RELAY_TRUSTED_PROXIES`, then run `docker compose up -d`:
    - Proxy on the same machine: `172.30.77.1`. Docker shows the relay this address for everything that comes from its own machine.
