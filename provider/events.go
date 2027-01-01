@@ -40,7 +40,7 @@ type batch struct {
 	blocked    bool                     // paused by BetaSeries: it is down or asks to slow down
 }
 
-// ApplyEvents sends finished plays to BetaSeries, in order.
+// ApplyEvents sends finished plays and favorites to BetaSeries, in order.
 //
 // Each RETRY result uses up one of the few attempts Silo gives an event. So
 // when BetaSeries is down, the whole batch fails instead: Silo then keeps the
@@ -117,11 +117,11 @@ func (s *Server) outageFault(ctx context.Context, current *batch, results []*plu
 // applyEvent handles one event. It returns a fault only when BetaSeries refuses
 // the connection, which concerns every event.
 func (s *Server) applyEvent(ctx context.Context, current *batch, event *pluginv1.WatchSyncEvent) (*pluginv1.WatchSyncApplyResult, *pluginv1.WatchSyncFault) {
-	isPlay, err := current.isFinishedPlay(event)
+	send, err := s.senderOf(current, event)
 	if err != nil {
 		return rejectedResult(event, err), nil
 	}
-	if !isPlay {
+	if send == nil {
 		return newResult(event, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_NO_CHANGE, nil), nil
 	}
 	if current.paused == nil && !s.now().Before(current.deadline) {
@@ -130,16 +130,35 @@ func (s *Server) applyEvent(ctx context.Context, current *batch, event *pluginv1
 	if current.paused != nil {
 		return retryResult(event, current.paused), nil
 	}
-	changed, err := s.markWatched(ctx, current, event)
+	changed, err := send(ctx, current, event)
 	if fault := s.noteFailure(ctx, current, err); fault != nil {
 		return nil, fault
 	}
 	return outcome(event, changed, err), nil
 }
 
+// sender sends one event, and reports whether BetaSeries changed.
+type sender func(ctx context.Context, current *batch, event *pluginv1.WatchSyncEvent) (bool, error)
+
+// senderOf returns nil if there is nothing to send. An error means that the
+// event will never be sent.
+func (s *Server) senderOf(current *batch, event *pluginv1.WatchSyncEvent) (sender, error) {
+	switch event.GetOperation() {
+	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_ADD_FAVORITE:
+		return s.addFavorite, nil
+	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_REMOVE_FAVORITE:
+		return s.removeFavorite, nil
+	}
+	if isPlay, err := current.isFinishedPlay(event); err != nil || !isPlay {
+		return nil, err
+	}
+	return s.markWatched, nil
+}
+
 // outcome turns what happened to one event into its result.
 func outcome(event *pluginv1.WatchSyncEvent, changed bool, err error) *pluginv1.WatchSyncApplyResult {
 	var refused rejection
+	var postponed postponement
 	switch {
 	case err == nil && changed:
 		return newResult(event, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_APPLIED, nil)
@@ -147,6 +166,8 @@ func outcome(event *pluginv1.WatchSyncEvent, changed bool, err error) *pluginv1.
 		return newResult(event, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_NO_CHANGE, nil)
 	case errors.As(err, &refused):
 		return rejectedResult(event, refused)
+	case errors.As(err, &postponed):
+		return retryResult(event, temporaryFault(postponed.Error()))
 	case asFailure(err).kind == failureNotFound:
 		return rejectedResult(event, reject("BetaSeries ne connaît pas ce titre"))
 	default:

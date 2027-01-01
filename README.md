@@ -10,12 +10,16 @@ Une extension [Silo](https://github.com/Silo-Server/silo-server) qui synchronise
 |---|---|---|
 | Films et épisodes vus, avec leur date | oui | oui |
 | Liste à voir | pas encore | oui |
-| Favoris et notes | pas encore | pas encore |
+| Films et séries favoris | oui | oui |
+| Notes | pas encore | pas encore |
 
 La synchronisation a lieu toutes les heures. Un film ou un épisode terminé dans Silo est envoyé aussitôt.
 
 À savoir :
 
+- **Favoris ajoutés dans Silo :** une série absente de votre compte BetaSeries y est ajoutée, et rejoint donc aussi votre liste à voir. Un film doit déjà être dans votre compte : sinon, Silo affiche un avertissement et le favori est envoyé une fois le film vu ou ajouté à vos films « à voir ».
+- **Favoris ajoutés sur BetaSeries :** un titre absent de la bibliothèque devient favori quand il y arrive.
+- **Favoris retirés :** activez **Synchroniser les retraits des favoris** pour qu'un retrait passe de l'autre côté. Ce réglage est désactivé par défaut : sans lui, le favori revient à la synchronisation suivante.
 - **Liste à voir :** elle reçoit vos films « à voir » et toutes les séries de votre compte, sauf celles archivées. Retirer un titre sur BetaSeries ne le retire pas encore de Silo.
 - **Visionnages sans date :** Silo ne peut pas les importer.
 - **Marquer comme non vu :** Silo ne le transmet pas, rien ne change donc sur BetaSeries.
@@ -42,6 +46,8 @@ Les nouvelles versions de test arrivent par le même catalogue. La version de te
 3. Revenez dans Silo et confirmez.
 
 L'historique déjà présent dans Silo est envoyé à la première synchronisation. Pour l'éviter, désactivez **Envoyer l'ancien historique** juste après la connexion. Vous pouvez aussi désactiver **Importer l'historique de visionnage** ou **Synchroniser la liste à voir**.
+
+Vos favoris sont envoyés aussi, et leurs séries ajoutées à votre compte BetaSeries. Pour l'éviter, désactivez **Synchroniser les favoris**.
 
 Silo chiffre l'accès à votre compte, et l'extension ne l'écrit jamais dans les journaux.
 

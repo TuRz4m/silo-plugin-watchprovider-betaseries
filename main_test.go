@@ -26,11 +26,11 @@ func TestManifestDeclaresOnlyWhatWorks(t *testing.T) {
 	if !d.GetExportWatched() || !d.GetImportWatched() || !d.GetScrobblePlayback() {
 		t.Fatal("watched export and import and playback scrobbling must be on")
 	}
-	if !d.GetImportWatchlist() {
-		t.Fatal("watchlist import must be on")
+	if !d.GetImportWatchlist() || !d.GetImportFavorites() || !d.GetExportFavorites() || !d.GetRemoveFavorites() {
+		t.Fatal("watchlist import and favorites must be on")
 	}
 	if d.GetExportUnwatched() || d.GetImportProgress() || d.GetImportRatings() ||
-		d.GetExportRatings() || d.GetImportFavorites() || d.GetExportWatchlist() || d.GetRemoveWatchlist() || d.GetProvidesWatchlistOrder() || d.GetSyncDropped() {
+		d.GetExportRatings() || d.GetExportWatchlist() || d.GetRemoveWatchlist() || d.GetProvidesWatchlistOrder() || d.GetSyncDropped() {
 		t.Fatal("the manifest promises something the provider does not do")
 	}
 }

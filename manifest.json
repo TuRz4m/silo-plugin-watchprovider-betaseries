@@ -1,6 +1,6 @@
 {
   "plugin_id": "turz4m.watchprovider.betaseries",
-  "version": "0.3.0-beta.4",
+  "version": "0.3.0-beta.5",
   "checksum": "__CHECKSUM__",
   "silo_api_version": "v1",
   "supported_platforms": [
@@ -18,13 +18,16 @@
       "type": "watch_sync_provider.v1",
       "id": "betaseries",
       "display_name": "BetaSeries",
-      "description": "Synchronise avec BetaSeries les films et épisodes que vous regardez, dans les deux sens, et importe votre liste à voir. Vous vous connectez à votre compte avec un code.",
+      "description": "Synchronise avec BetaSeries les films et épisodes que vous regardez et vos favoris, dans les deux sens, et importe votre liste à voir. Vous vous connectez à votre compte avec un code.",
       "watch_sync_provider": {
         "auth_methods": [
           "WATCH_SYNC_AUTH_METHOD_DEVICE_CODE"
         ],
         "import_watched": true,
         "import_watchlist": true,
+        "import_favorites": true,
+        "export_favorites": true,
+        "remove_favorites": true,
         "export_watched": true,
         "scrobble_playback": true,
         "supported_media_types": [
@@ -53,8 +56,8 @@
   "category": "Watch Providers",
   "presentation": {
     "display_name": "BetaSeries",
-    "summary": "Synchronise ce que vous regardez entre Silo et BetaSeries.",
-    "description_markdown": "Synchronise Silo avec [BetaSeries](https://www.betaseries.com), dans un compte propre à chaque profil :\n\n- les films et épisodes que vous terminez ou marquez comme vus dans Silo sont marqués comme vus sur BetaSeries, avec leur date ;\n- ce que vous avez vu sur BetaSeries est importé dans Silo ;\n- les films à voir et les séries de votre compte, sauf celles archivées, rejoignent votre liste à voir. Les retirer de BetaSeries ne les retire pas encore de Silo.",
+    "summary": "Synchronise ce que vous regardez, vos favoris et votre liste à voir avec BetaSeries.",
+    "description_markdown": "Synchronise Silo avec [BetaSeries](https://www.betaseries.com), dans un compte propre à chaque profil :\n\n- les films et épisodes que vous terminez ou marquez comme vus dans Silo sont marqués comme vus sur BetaSeries, avec leur date ;\n- ce que vous avez vu sur BetaSeries est importé dans Silo ;\n- les films et séries ajoutés à vos favoris d'un côté le sont aussi de l'autre. Les retraits suivent si vous activez **Synchroniser les retraits des favoris** ;\n- les films à voir et les séries de votre compte, sauf celles archivées, rejoignent votre liste à voir. Les retirer de BetaSeries ne les retire pas encore de Silo.",
     "setup_markdown": "1. Dans Silo, ouvrez **Fournisseurs de suivi** dans les paramètres de votre profil et connectez **BetaSeries**. Un code s'affiche.\n2. Ouvrez [betaseries.com/device](https://www.betaseries.com/device), connectez-vous à votre compte et saisissez le code.\n3. Revenez dans Silo et confirmez.\n\nL'ancien historique est envoyé par défaut. Pour l'éviter, désactivez **Envoyer l'ancien historique** juste après la connexion, avant la première synchronisation.",
     "homepage_url": "https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries",
     "source_url": "https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries",

@@ -69,6 +69,11 @@ func (c *apiClient) post(ctx context.Context, conn connection, path string, form
 	return c.call(ctx, conn, http.MethodPost, path, form, nil)
 }
 
+// remove deletes what query says.
+func (c *apiClient) remove(ctx context.Context, conn connection, path string, query url.Values) error {
+	return c.call(ctx, conn, http.MethodDelete, path+"?"+query.Encode(), nil, nil)
+}
+
 // call returns nil or an *apiFailure.
 func (c *apiClient) call(ctx context.Context, conn connection, method, target string, form url.Values, out any) error {
 	request, err := http.NewRequestWithContext(ctx, method, c.baseURL+target, strings.NewReader(form.Encode()))

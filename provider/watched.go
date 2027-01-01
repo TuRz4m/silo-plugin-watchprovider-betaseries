@@ -33,6 +33,12 @@ type rejection struct{ error }
 
 func reject(message string) rejection { return rejection{errors.New(message)} }
 
+// postponement says why an event cannot be sent yet. Its text is shown to the
+// user.
+type postponement struct{ error }
+
+func postpone(message string) postponement { return postponement{errors.New(message)} }
+
 var (
 	errUnknownEpisode   = reject("BetaSeries ne connaît pas cet épisode")
 	errUnknownMovie     = reject("BetaSeries ne connaît pas ce film")
@@ -49,10 +55,12 @@ func mustLoadZone(name string) *time.Location {
 	return zone
 }
 
-// title is an episode or a movie on BetaSeries.
+// title is an episode, a movie or a show on BetaSeries, as the member has it.
 type title struct {
-	id      int
-	watched bool
+	id        int
+	watched   bool
+	inAccount bool // movies and shows only, like favorited
+	favorited bool
 }
 
 type apiEpisode struct {
@@ -183,6 +191,10 @@ func (s *Server) lookUpEpisodes(ctx context.Context, conn connection, tvdbIDs []
 }
 
 func (s *Server) findMovie(ctx context.Context, conn connection, media *pluginv1.WatchSyncMedia) (title, error) {
+	return s.findMovieBy(ctx, conn, movieQueries(media))
+}
+
+func movieQueries(media *pluginv1.WatchSyncMedia) []url.Values {
 	queries := make([]url.Values, 0, 2)
 	if imdbID := media.GetExternalIds()["imdb"]; imdbIDPattern.MatchString(imdbID) {
 		queries = append(queries, url.Values{"imdb_id": {imdbID}})
@@ -190,6 +202,11 @@ func (s *Server) findMovie(ctx context.Context, conn connection, media *pluginv1
 	if tmdbID := media.GetExternalIds()["tmdb"]; numericIDPattern.MatchString(tmdbID) {
 		queries = append(queries, url.Values{"tmdb_id": {tmdbID}})
 	}
+	return queries
+}
+
+// findMovieBy returns the movie that the first successful query finds.
+func (s *Server) findMovieBy(ctx context.Context, conn connection, queries []url.Values) (title, error) {
 	if len(queries) == 0 {
 		return title{}, errMissingMovieID
 	}
@@ -198,7 +215,8 @@ func (s *Server) findMovie(ctx context.Context, conn connection, media *pluginv1
 			Movie struct {
 				ID   int `json:"id"`
 				User struct {
-					Status int `json:"status"`
+					Status    int  `json:"status"`
+					Favorited bool `json:"favorited"`
 				} `json:"user"`
 			} `json:"movie"`
 		}
@@ -207,7 +225,8 @@ func (s *Server) findMovie(ctx context.Context, conn connection, media *pluginv1
 			return title{}, err
 		}
 		if movie := answer.Movie; movie.ID != 0 {
-			return title{id: movie.ID, watched: movie.User.Status == stateWatched}, nil
+			status := movie.User.Status
+			return title{id: movie.ID, watched: status == stateWatched, inAccount: status >= stateToWatch, favorited: movie.User.Favorited}, nil
 		}
 	}
 	return title{}, errUnknownMovie

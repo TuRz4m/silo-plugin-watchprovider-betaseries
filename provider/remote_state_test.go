@@ -15,6 +15,7 @@ import (
 const (
 	watchedKind   = pluginv1.WatchSyncRemoteStateKind_WATCH_SYNC_REMOTE_STATE_KIND_WATCHED
 	watchlistKind = pluginv1.WatchSyncRemoteStateKind_WATCH_SYNC_REMOTE_STATE_KIND_WATCHLIST
+	favoriteKind  = pluginv1.WatchSyncRemoteStateKind_WATCH_SYNC_REMOTE_STATE_KIND_FAVORITE
 )
 
 // seenShow returns a show whose first episodes are watched.
@@ -67,7 +68,7 @@ func syncKind(t *testing.T, server *Server, kind pluginv1.WatchSyncRemoteStateKi
 		if len(response.GetItems()) > int(size) {
 			t.Fatalf("%d items on a page of %d", len(response.GetItems()), size)
 		}
-		if response.GetCompleteSnapshot() {
+		if response.GetCompleteSnapshot() && kind != favoriteKind {
 			t.Fatal("a title that is missing here must not count as removed")
 		}
 		items, pages, token = append(items, response.GetItems()...), pages+1, response.GetNextPageToken()

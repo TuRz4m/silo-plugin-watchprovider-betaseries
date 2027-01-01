@@ -14,6 +14,8 @@ type fakeShow struct {
 	title    string
 	episodes []fakeWatch
 	archived bool
+	outside  bool // not in the account
+	favorite bool
 	added    string
 }
 
@@ -23,6 +25,7 @@ type fakeWatch struct {
 	seen                       bool
 	date                       any // text, or nil
 	rewatches                  []string
+	favorite                   bool
 }
 
 func (w fakeWatch) rewatch() map[string]any {
@@ -36,24 +39,47 @@ func (f *fakeBetaSeries) answerLibrary(route string, values url.Values) *answer 
 	case "GET /shows/member":
 		return f.listShows(values)
 	case "GET /shows/display":
-		return describeAll("show", values.Get("id"), func(id string) any {
+		return describeAll("show", values.Get("id")+values.Get("thetvdb_id")+values.Get("imdb_id"), func(id string) any {
 			show := f.show(id)
+			if values.Has("thetvdb_id") {
+				show = f.show(strings.TrimPrefix(id, "100"))
+			} else if values.Has("imdb_id") {
+				show = f.show(strings.TrimPrefix(id, "tt300"))
+			}
 			if show == nil {
 				return nil
 			}
 			return map[string]any{
 				"id": show.id, "title": show.title, "creation": "2005", "thetvdb_id": 1000 + show.id, "themoviedb_id": 2000 + show.id, "imdb_id": "tt" + strconv.Itoa(3000+show.id),
+				"in_account": !show.outside, "user": map[string]any{"favorited": show.favorite},
 			}
 		})
 	case "GET /movies/movie":
-		return describeAll("movie", values.Get("id"), func(id string) any {
-			for _, movie := range f.toWatch {
-				if strconv.Itoa(movie.id) == id {
-					return movie.describe(0, false)
-				}
+		return describeAll("movie", values.Get("id")+values.Get("tmdb_id"), func(id string) any {
+			if values.Has("tmdb_id") {
+				id = strings.TrimPrefix(id, "500")
+			}
+			if movie := f.movie(id); movie != nil {
+				return movie.describe(f.movieStatus(id), false)
 			}
 			return nil
 		})
+	case "GET /shows/favorites", "GET /movies/favorites":
+		return f.listFavorites(route, values)
+	case "POST /shows/show":
+		f.show(values.Get("id")).outside = false
+		return success("show", map[string]any{})
+	case "POST /shows/favorite", "DELETE /shows/favorite":
+		// Without the show in the account, BetaSeries says yes and does nothing.
+		if show := f.show(values.Get("id")); !show.outside {
+			show.favorite = strings.HasPrefix(route, "POST")
+		}
+		return success("show", map[string]any{})
+	case "POST /movies/favorite", "DELETE /movies/favorite":
+		if id := values.Get("id"); f.movieStatus(id) >= 0 {
+			f.movie(id).favorite = strings.HasPrefix(route, "POST")
+		}
+		return success("movie", map[string]any{})
 	case "GET /shows/episodes":
 		show := f.show(values.Get("id"))
 		if show == nil {
@@ -97,11 +123,63 @@ func describeAll(name, ids string, describe func(id string) any) *answer {
 }
 
 func (w fakeWatch) describe(status int, summary bool) map[string]any {
-	described := map[string]any{"id": w.id, "title": w.title, "user": map[string]any{"status": status, "date": w.date, "rewatch": w.rewatch()}}
+	described := map[string]any{"id": w.id, "title": w.title, "user": map[string]any{"status": status, "date": w.date, "rewatch": w.rewatch(), "favorited": w.favorite}}
 	if !summary {
 		described["tmdb_id"], described["imdb_id"], described["production_year"] = 5000+w.id, "tt"+strconv.Itoa(6000+w.id), 1998
 	}
 	return described
+}
+
+func (f *fakeBetaSeries) listFavorites(route string, values url.Values) *answer {
+	limit, _ := strconv.Atoi(values.Get("limit"))
+	name, start, found := "movies", values.Get("start"), []any{}
+	if route == "GET /shows/favorites" {
+		name, start = "shows", values.Get("offset")
+		if limit >= 200 {
+			return apiError("3004")
+		}
+		if f.refused {
+			return apiError("3001")
+		}
+		for _, show := range f.shows {
+			if show.favorite {
+				found = append(found, map[string]any{"id": show.id, "title": show.title, "creation": 2005, "thetvdb_id": 1000 + show.id, "themoviedb_id": 2000 + show.id, "imdb_id": "tt" + strconv.Itoa(3000+show.id)})
+			}
+		}
+	}
+	for status, movies := range [][]fakeWatch{f.toWatch, f.watchedMovies} {
+		for _, movie := range movies {
+			if name == "movies" && movie.favorite {
+				found = append(found, movie.describe(status, false))
+			}
+		}
+	}
+	if f.refused {
+		found = nil
+	}
+	return &answer{http.StatusOK, jsonText(map[string]any{name: page(found, start, limit), "total": len(found) + f.hidden[name], "errors": []any{}})}
+}
+
+func (f *fakeBetaSeries) movie(id string) *fakeWatch {
+	for _, movies := range [][]fakeWatch{f.toWatch, f.watchedMovies, f.otherMovies} {
+		for i := range movies {
+			if strconv.Itoa(movies[i].id) == id {
+				return &movies[i]
+			}
+		}
+	}
+	return nil
+}
+
+func (f *fakeBetaSeries) movieStatus(id string) int {
+	for status, movies := range [][]fakeWatch{f.toWatch, f.watchedMovies} {
+		for _, movie := range movies {
+			if strconv.Itoa(movie.id) == id {
+				return status
+			}
+		}
+	}
+	return -1
 }
 
 func (f *fakeBetaSeries) show(id string) *fakeShow {

@@ -110,6 +110,8 @@ func (s *Server) ListRemoteState(ctx context.Context, request *pluginv1.WatchSyn
 	case len(kinds) == 0 || slices.Contains(kinds, pluginv1.WatchSyncRemoteStateKind_WATCH_SYNC_REMOTE_STATE_KIND_WATCHED):
 	case slices.Contains(kinds, pluginv1.WatchSyncRemoteStateKind_WATCH_SYNC_REMOTE_STATE_KIND_WATCHLIST):
 		read = s.watchlistPage
+	case slices.Contains(kinds, pluginv1.WatchSyncRemoteStateKind_WATCH_SYNC_REMOTE_STATE_KIND_FAVORITE):
+		read = s.favoritesPage
 	default:
 		return &pluginv1.WatchSyncListRemoteStateResponse{NextCursor: request.GetCursor()}, nil
 	}
