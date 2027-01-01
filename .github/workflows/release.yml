@@ -2,6 +2,10 @@ name: Release
 
 # To release: set "version" in manifest.json on main, then push the tag
 # v<version>. Silo servers find the new version through catalog.json.
+#
+# A version with a suffix, such as 0.3.0-beta.1, can be tagged on any branch. It
+# is published as a separate plugin that installs next to the normal one, and
+# never as the latest release. Its catalog is on the beta-channel release.
 on:
   push:
     tags: ['v*']
@@ -34,6 +38,13 @@ jobs:
           fi
       - run: go vet ./...
       - run: go test -race ./...
+      - name: Make a beta a separate plugin
+        if: contains(github.ref_name, '-')
+        run: |
+          jq '.plugin_id += ".beta"
+            | .presentation.display_name += " (beta)"
+            | .capabilities[].display_name += " (beta)"' manifest.json > manifest.beta.json
+          mv manifest.beta.json manifest.json
       - name: Build
         env:
           CGO_ENABLED: '0'
@@ -47,6 +58,17 @@ jobs:
           go run ./cmd/catalog -version "$version" -repo "$REPO_URL" -dist dist
           (cd dist && sha256sum plugin-linux-* > checksums.txt)
       - name: Publish
+        if: ${{ !contains(github.ref_name, '-') }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$VERSION_TAG" --verify-tag --generate-notes dist/*
+      - name: Publish a beta
+        if: contains(github.ref_name, '-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$VERSION_TAG" --verify-tag --generate-notes --prerelease --latest=false dist/*
+          gh release view beta-channel > /dev/null 2>&1 ||
+            gh release create beta-channel --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Beta channel" --notes "Holds the catalog of the newest test version. Not for normal use."
+          gh release upload beta-channel dist/catalog.json --clobber
