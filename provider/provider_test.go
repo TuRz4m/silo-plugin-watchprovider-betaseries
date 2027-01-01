@@ -103,10 +103,3 @@ func TestRefreshKeepsTheCredentials(t *testing.T) {
 		t.Fatalf("got %v %v", response.GetFault(), err)
 	}
 }
-
-func TestListRemoteStateReportsNothingYet(t *testing.T) {
-	response, err := newTestServer("http://unused.invalid").ListRemoteState(t.Context(), &pluginv1.WatchSyncListRemoteStateRequest{Context: authContext(), Cursor: "c"})
-	if err != nil || len(response.GetItems()) != 0 || response.GetNextCursor() != "c" {
-		t.Fatalf("got %v %v", response, err)
-	}
-}

@@ -49,10 +49,13 @@ type fakeTitle struct {
 // makes, and keeps what it was told.
 type fakeBetaSeries struct {
 	*httptest.Server
-	mu       sync.Mutex
-	episodes map[string]*fakeTitle // by TVDB ID
-	numbered map[string]string     // "show TVDB ID/season/episode" to episode TVDB ID
-	movies   map[string]*fakeTitle // by "imdb_id=tt1" or "tmdb_id=1"
+	mu            sync.Mutex
+	episodes      map[string]*fakeTitle // by TVDB ID
+	numbered      map[string]string     // "show TVDB ID/season/episode" to episode TVDB ID
+	movies        map[string]*fakeTitle // by "imdb_id=tt1" or "tmdb_id=1"
+	shows         []*fakeShow           // the account's shows, for history import
+	watchedMovies []fakeWatch
+	refused       bool // the token is no longer valid
 	// intercept can answer in place of the API. n counts the calls to a route.
 	intercept func(route string, values url.Values, n int) *answer
 	header    http.Header
@@ -97,10 +100,16 @@ func (f *fakeBetaSeries) handle(w http.ResponseWriter, r *http.Request) {
 func (f *fakeBetaSeries) answer(route string, values url.Values) *answer {
 	switch route {
 	case "GET /members/infos":
+		if f.refused {
+			return apiError("2001")
+		}
 		return success("member", map[string]any{"id": 4242, "login": "Someone"})
 	case "GET /episodes/display":
 		return f.displayEpisodes(strings.Split(values.Get("thetvdb_id"), ","))
 	case "GET /shows/episodes":
+		if values.Has("id") {
+			return f.answerLibrary(route, values)
+		}
 		key := values.Get("thetvdb_id") + "/" + values.Get("season") + "/" + values.Get("episode")
 		if episode := f.describe(f.numbered[key]); episode != nil {
 			return success("episodes", []any{episode})
@@ -118,7 +127,7 @@ func (f *fakeBetaSeries) answer(route string, values url.Values) *answer {
 	case "POST /movies/movie":
 		return mark(f.movies, values, "movie")
 	default:
-		return &answer{http.StatusNotImplemented, "unexpected route " + route}
+		return f.answerLibrary(route, values)
 	}
 }
 

@@ -109,11 +109,6 @@ func (s *Server) fetchMember(ctx context.Context, conn connection) (member, erro
 	return answer.Member, nil
 }
 
-// ListRemoteState reports nothing yet.
-func (s *Server) ListRemoteState(_ context.Context, request *pluginv1.WatchSyncListRemoteStateRequest) (*pluginv1.WatchSyncListRemoteStateResponse, error) {
-	return &pluginv1.WatchSyncListRemoteStateResponse{NextCursor: request.GetCursor()}, nil
-}
-
 func readConnection(authenticated *pluginv1.WatchSyncAuthenticatedContext) (connection, *pluginv1.WatchSyncFault) {
 	if fault := checkCapability(authenticated.GetCapabilityId()); fault != nil {
 		return connection{}, fault

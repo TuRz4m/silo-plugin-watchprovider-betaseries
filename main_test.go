@@ -23,10 +23,10 @@ func loadCapability(t *testing.T) *pluginv1.CapabilityDescriptor {
 
 func TestManifestDeclaresOnlyWhatWorks(t *testing.T) {
 	d := loadCapability(t).GetWatchSyncProvider()
-	if !d.GetExportWatched() || !d.GetScrobblePlayback() {
-		t.Fatal("watched export and playback scrobbling must be on")
+	if !d.GetExportWatched() || !d.GetImportWatched() || !d.GetScrobblePlayback() {
+		t.Fatal("watched export and import and playback scrobbling must be on")
 	}
-	if d.GetExportUnwatched() || d.GetImportWatched() || d.GetImportProgress() || d.GetImportRatings() ||
+	if d.GetExportUnwatched() || d.GetImportProgress() || d.GetImportRatings() ||
 		d.GetExportRatings() || d.GetImportFavorites() || d.GetImportWatchlist() || d.GetSyncDropped() {
 		t.Fatal("the manifest promises something the provider does not do")
 	}
