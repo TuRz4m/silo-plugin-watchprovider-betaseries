@@ -42,33 +42,40 @@ func contains(prefixes []netip.Prefix, addr netip.Addr) bool {
 	return false
 }
 
+var (
+	errBadPeer         = errors.New("the connection has no valid address")
+	errUntrustedProxy  = errors.New("X-Forwarded-For came from an address that is not in " + envTrustedProxies)
+	errNoForwardedAddr = errors.New("the trusted proxy sent no valid X-Forwarded-For")
+)
+
 // clientAddr returns the address a request comes from. Anyone can send an
-// X-Forwarded-For header, so it counts only when the connection comes from a
-// trusted proxy, and is read from the end, where that proxy appends. It reports
-// false when a trusted proxy does not say who the client is.
-func clientAddr(r *http.Request, trusted []netip.Prefix) (netip.Addr, bool) {
+// X-Forwarded-For header, so only a trusted proxy may, and it is read from the
+// end, where that proxy appends. From anyone else the header is an error rather
+// than ignored: it usually means the proxy is missing from the settings, and
+// using its address would make every visitor look like the same client.
+func clientAddr(r *http.Request, trusted []netip.Prefix) (netip.Addr, error) {
 	peer, err := netip.ParseAddrPort(r.RemoteAddr)
 	if err != nil {
-		return netip.Addr{}, false
+		return netip.Addr{}, errBadPeer
 	}
 	addr := peer.Addr().Unmap()
+	forwarded := r.Header.Values("X-Forwarded-For")
 	if !contains(trusted, addr) {
-		return addr, true
+		if len(forwarded) > 0 {
+			return netip.Addr{}, errUntrustedProxy
+		}
+		return addr, nil
 	}
-	header := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
-	if header == "" {
-		return netip.Addr{}, false
-	}
-	hops := strings.Split(header, ",")
+	hops := strings.Split(strings.Join(forwarded, ","), ",")
 	for i := len(hops) - 1; i >= 0; i-- {
 		hop, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
 		if err != nil {
-			return netip.Addr{}, false
+			return netip.Addr{}, errNoForwardedAddr
 		}
 		addr = hop.Unmap()
 		if !contains(trusted, addr) {
 			break
 		}
 	}
-	return addr, true
+	return addr, nil
 }

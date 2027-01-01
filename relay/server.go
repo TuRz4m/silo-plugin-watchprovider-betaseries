@@ -1,0 +1,150 @@
+package relay
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"math"
+	"net/http"
+	"net/netip"
+	"regexp"
+	"strconv"
+	"time"
+)
+
+const (
+	// A login needs one device call, then a token call every five seconds.
+	deviceLimit = 5
+	tokenLimit  = 30
+	limitWindow = time.Minute
+
+	maxRequestBytes = 1 << 10
+)
+
+// Error codes, as the plugin receives them.
+const (
+	errorPrivate        = "private"
+	errorRateLimited    = "rate_limited"
+	errorInvalidRequest = "invalid_request"
+	errorUpstream       = "upstream"
+)
+
+// BetaSeries does not document what a device code looks like, so any printable
+// text is accepted. It is always sent form-encoded.
+var deviceCodePattern = regexp.MustCompile(`^[!-~]{8,512}$`)
+
+type server struct {
+	access  AccessList
+	trusted []netip.Prefix
+	login   *loginClient
+	log     *slog.Logger
+}
+
+// NewHandler returns the relay's routes: one starts a login, one finishes it,
+// and one reports that the relay is running.
+func NewHandler(config Config, log *slog.Logger) http.Handler {
+	return newHandler(config, log, betaSeriesURL)
+}
+
+func newHandler(config Config, log *slog.Logger, baseURL string) http.Handler {
+	s := &server{
+		access: config.Access, trusted: config.TrustedProxies,
+		login: newLoginClient(config, baseURL), log: log,
+	}
+	mux := http.NewServeMux()
+	mux.Handle("POST /v1/device", s.guard(newLimiter(deviceLimit, limitWindow, time.Now), s.device))
+	mux.Handle("POST /v1/token", s.guard(newLimiter(tokenLimit, limitWindow, time.Now), s.token))
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		s.reply(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	return mux
+}
+
+// guard lets a request through only from an allowed address and within the
+// limit.
+func (s *server) guard(limits *limiter, next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		client, err := clientAddr(r, s.trusted)
+		if err != nil {
+			s.log.Warn("refused: unknown client address", "reason", err.Error(), "connection", r.RemoteAddr)
+			s.fail(w, http.StatusForbidden, errorPrivate)
+			return
+		}
+		if !s.access.Allows(client) {
+			s.log.Warn("refused: address is not in "+envAllowedIPs, "client", client.String())
+			s.fail(w, http.StatusForbidden, errorPrivate)
+			return
+		}
+		if allowed, wait := limits.allow(client); !allowed {
+			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
+			s.fail(w, http.StatusTooManyRequests, errorRateLimited)
+			return
+		}
+		next(w, r)
+	})
+}
+
+func (s *server) device(w http.ResponseWriter, r *http.Request) {
+	login, err := s.login.startDevice(r.Context())
+	if err != nil {
+		s.upstreamFailed(w, "could not start a login", err)
+		return
+	}
+	s.log.Info("login started")
+	s.reply(w, http.StatusOK, login)
+}
+
+func (s *server) token(w http.ResponseWriter, r *http.Request) {
+	code, err := readDeviceCode(w, r)
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, errorInvalidRequest)
+		return
+	}
+	status, token, err := s.login.exchange(r.Context(), code)
+	if err != nil {
+		s.upstreamFailed(w, "could not finish a login", err)
+		return
+	}
+	answer := map[string]string{"status": status}
+	if status == statusAuthorized {
+		answer = map[string]string{"status": status, "access_token": token, "client_id": s.login.clientID}
+	}
+	if status != statusPending {
+		s.log.Info("login finished", "status", status)
+	}
+	s.reply(w, http.StatusOK, answer)
+}
+
+func readDeviceCode(w http.ResponseWriter, r *http.Request) (string, error) {
+	var request struct {
+		DeviceCode string `json:"device_code"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBytes))
+	if err := decoder.Decode(&request); err != nil {
+		return "", err
+	}
+	// Nothing may follow, and reading to the end enforces the size limit.
+	if _, err := decoder.Token(); err != io.EOF || !deviceCodePattern.MatchString(request.DeviceCode) {
+		return "", errors.New("invalid device code")
+	}
+	return request.DeviceCode, nil
+}
+
+func (s *server) upstreamFailed(w http.ResponseWriter, message string, err error) {
+	s.log.Error(message, "error", err.Error())
+	s.fail(w, http.StatusBadGateway, errorUpstream)
+}
+
+func (s *server) fail(w http.ResponseWriter, status int, code string) {
+	s.reply(w, status, map[string]string{"error": code})
+}
+
+func (s *server) reply(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		s.log.Warn("could not send the answer", "error", err.Error())
+	}
+}

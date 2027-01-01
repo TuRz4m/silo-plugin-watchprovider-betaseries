@@ -28,7 +28,8 @@ func TestClientAddr(t *testing.T) {
 		want      string // empty: must be refused
 	}{
 		"direct":                     {"203.0.113.7:5000", nil, "203.0.113.7"},
-		"fake header from a client":  {"198.51.100.9:5000", []string{"203.0.113.7"}, "198.51.100.9"},
+		"header from anyone else":    {"198.51.100.9:5000", []string{"203.0.113.7"}, ""},
+		"empty header, anyone else":  {"198.51.100.9:5000", []string{""}, ""},
 		"through the proxy":          {"172.18.0.1:5000", []string{"203.0.113.7"}, "203.0.113.7"},
 		"fake header kept by proxy":  {"172.18.0.1:5000", []string{"203.0.113.7, 198.51.100.9"}, "198.51.100.9"},
 		"header sent twice":          {"172.18.0.1:5000", []string{"203.0.113.7", "198.51.100.9"}, "198.51.100.9"},
@@ -45,9 +46,9 @@ func TestClientAddr(t *testing.T) {
 			for _, value := range c.forwarded {
 				r.Header.Add("X-Forwarded-For", value)
 			}
-			got, ok := clientAddr(r, trusted)
-			if ok != (c.want != "") || (ok && got.String() != c.want) {
-				t.Fatalf("got %v %v, want %q", got, ok, c.want)
+			got, err := clientAddr(r, trusted)
+			if (err == nil) != (c.want != "") || (err == nil && got.String() != c.want) {
+				t.Fatalf("got %v %v, want %q", got, err, c.want)
 			}
 		})
 	}
