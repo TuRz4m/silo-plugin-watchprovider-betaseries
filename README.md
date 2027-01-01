@@ -71,6 +71,16 @@ Silo peut créer une demande pour chaque titre de votre liste à voir absent de 
 - Les titres de votre liste à voir Silo absents de la bibliothèque et jamais demandés, par exemple ajoutés quand les demandes étaient désactivées, peuvent l'être après leur envoi sur BetaSeries, quelles que soient ces deux options.
 - Les demandes attendent votre accord, sauf si l'approbation automatique est activée.
 
+## Utiliser plusieurs serveurs Silo
+
+Plusieurs serveurs peuvent partager le même compte BetaSeries : connectez le profil sur chacun. Un épisode vu sur le premier est marqué comme vu sur BetaSeries, puis sur le second à sa prochaine synchronisation, donc dans l'heure. Favoris, liste à voir et notes suivent le même chemin. Ce qu'un serveur reçoit de BetaSeries n'y est pas renvoyé : les serveurs ne se répondent pas en boucle.
+
+- **Réglez les retraits de la même façon partout.** Activez **Synchroniser les retraits des favoris** et **Synchroniser les retraits de la liste à voir** sur tous les serveurs, ou sur aucun. Sinon, un titre retiré sur l'un peut être remis sur BetaSeries par l'autre.
+- **Attention aux demandes si les bibliothèques sont différentes.** Une série commencée sur un serveur rejoint votre compte BetaSeries, et l'autre serveur la demande s'il ne l'a pas. Pour l'éviter, désactivez **Demander les titres ajoutés à ma liste à voir** dans le profil du serveur concerné.
+- Un titre absent d'un serveur n'est pas retiré de BetaSeries. Ce que vous en avez vu y apparaît s'il arrive plus tard dans la bibliothèque.
+- Si vous notez un même titre différemment sur deux serveurs avant qu'ils se synchronisent, la dernière note envoyée l'emporte.
+- Si vous retirez une série de la liste à voir sur un serveur et la remettez depuis l'autre dans la même heure, elle peut manquer sur le premier : ajoutez-la aussi sur celui-ci.
+
 ## Venir de la version 0.2.0
 
 Connectez à nouveau chaque profil avec un code : l'URL du webhook ne sert plus. Pour envoyer aussi les visionnages que la 0.2.0 avait refusés parce qu'ils dataient d'avant la connexion, déconnectez d'abord le profil, puis activez **Envoyer l'ancien historique** dès qu'il est reconnecté.
