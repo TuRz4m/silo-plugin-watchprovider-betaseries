@@ -20,11 +20,9 @@ const (
 
 // BetaSeries error codes. They come with HTTP 400, whatever the error is.
 const (
-	codeBadKey       = 1001
-	codeBadToken     = 2001
-	codeAlreadyDone  = 2003
-	codeNotInAccount = 2004
-	codeNotFound     = 4001
+	codeBadKey   = 1001
+	codeBadToken = 2001
+	codeNotFound = 4001
 )
 
 // failureKind is what a failed call means for the item it was about.
@@ -33,8 +31,6 @@ type failureKind int
 const (
 	failureItem         failureKind = iota // this call failed, others may still work
 	failureNotFound                        // BetaSeries does not know the title
-	failureAlreadyDone                     // the account already has what was asked
-	failureNotInAccount                    // the title must be added to the account first
 	failureUnavailable                     // BetaSeries cannot be reached or does not answer normally
 	failureRateLimited                     // BetaSeries asks to slow down
 	failureUnauthorized                    // the profile must log in again
@@ -99,15 +95,16 @@ func (c *apiClient) call(ctx context.Context, conn connection, method, target st
 	if failure := classify(response, body); failure != nil {
 		return failure
 	}
-	if out != nil && json.Unmarshal(body, out) != nil {
-		return &apiFailure{kind: failureUnavailable}
+	if out != nil && json.Unmarshal(body, out) != nil { // JSON, but not as expected
+		return &apiFailure{kind: failureItem}
 	}
 	return nil
 }
 
 // classify returns nil for a normal answer. The status alone decides for an
 // outage, and the BetaSeries code for everything else. An answer without a code,
-// such as a 404 page, concerns BetaSeries as a whole and may pass.
+// such as a 404 page, concerns BetaSeries as a whole and may pass. With HTTP 200,
+// code 0 only says that some of the requested titles are unknown.
 func classify(response *http.Response, body []byte) *apiFailure {
 	switch status := response.StatusCode; {
 	case status == http.StatusTooManyRequests:
@@ -123,15 +120,16 @@ func classify(response *http.Response, body []byte) *apiFailure {
 		} `json:"errors"`
 	}
 	readable := json.Unmarshal(body, &answer) == nil
+	isOK := response.StatusCode == http.StatusOK
 	switch {
-	case readable && len(answer.Errors) > 0:
+	case readable && len(answer.Errors) > 0 && !(isOK && answer.Errors[0].Code == 0):
 		code := answer.Errors[0].Code
 		return &apiFailure{kind: kindOf(code), code: code}
 	case response.StatusCode == http.StatusUnauthorized:
 		return &apiFailure{kind: failureUnauthorized}
 	case response.StatusCode == http.StatusBadRequest:
 		return &apiFailure{kind: failureItem}
-	case response.StatusCode != http.StatusOK || !readable:
+	case !isOK || !readable:
 		return &apiFailure{kind: failureUnavailable}
 	}
 	return nil
@@ -141,10 +139,6 @@ func kindOf(code int) failureKind {
 	switch code {
 	case codeBadKey, codeBadToken: // a new login also brings the current key
 		return failureUnauthorized
-	case codeAlreadyDone:
-		return failureAlreadyDone
-	case codeNotInAccount:
-		return failureNotInAccount
 	case codeNotFound:
 		return failureNotFound
 	default:

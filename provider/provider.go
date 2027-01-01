@@ -73,24 +73,40 @@ func (s *Server) GetAccount(ctx context.Context, request *pluginv1.WatchSyncGetA
 	if fault != nil {
 		return &pluginv1.WatchSyncGetAccountResponse{Fault: fault}, nil
 	}
-	var answer struct {
-		Member struct {
-			ID    int    `json:"id"`
-			Login string `json:"login"`
-		} `json:"member"`
-	}
-	err := s.api.get(ctx, conn, "/members/infos", nil, &answer)
-	if err == nil && answer.Member.ID == 0 {
-		err = &apiFailure{kind: failureUnavailable}
+	found, err := s.fetchMember(ctx, conn)
+	if kind := asFailure(err).kind; err != nil && (kind == failureUnavailable || kind == failureItem) {
+		// Silo throws a new login away if this fails, so a brief failure gets a
+		// second chance.
+		found, err = s.fetchMember(ctx, conn)
 	}
 	if err != nil {
 		return &pluginv1.WatchSyncGetAccountResponse{Fault: faultOf(err)}, nil
 	}
 	return &pluginv1.WatchSyncGetAccountResponse{Account: &pluginv1.WatchSyncAccount{
-		ExternalSubject: strconv.Itoa(answer.Member.ID),
-		Username:        answer.Member.Login,
-		DisplayName:     answer.Member.Login,
+		ExternalSubject: strconv.Itoa(found.ID),
+		Username:        found.Login,
+		DisplayName:     found.Login,
 	}}, nil
+}
+
+type member struct {
+	ID    int    `json:"id"`
+	Login string `json:"login"`
+}
+
+// fetchMember also serves as a check that BetaSeries works: other calls answer
+// a refused token as if nobody was logged in.
+func (s *Server) fetchMember(ctx context.Context, conn connection) (member, error) {
+	var answer struct {
+		Member member `json:"member"`
+	}
+	if err := s.api.get(ctx, conn, "/members/infos", nil, &answer); err != nil {
+		return member{}, err
+	}
+	if answer.Member.ID == 0 {
+		return member{}, &apiFailure{kind: failureUnavailable}
+	}
+	return answer.Member, nil
 }
 
 // ListRemoteState reports nothing yet.

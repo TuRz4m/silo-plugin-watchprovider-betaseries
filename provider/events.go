@@ -25,8 +25,7 @@ var (
 )
 
 // maxOutages is how many calls in a row may fail to reach BetaSeries before the
-// batch stops. More than one, so a single item that always times out cannot hold
-// back the others.
+// batch checks whether BetaSeries itself is down.
 const maxOutages = 2
 
 // batch is the progress of one ApplyEvents call.
@@ -34,17 +33,20 @@ type batch struct {
 	conn       connection
 	oldHistory bool // send plays from before the connection
 	deadline   time.Time
-	episodes   map[string]title         // already looked up, by TVDB ID
+	episodes   map[string]title         // the batch's episodes by TVDB ID, nil if the lookup failed
 	marked     map[string]bool          // titles marked by this batch
 	outages    int                      // calls in a row that could not reach BetaSeries
 	paused     *pluginv1.WatchSyncFault // why the remaining events are not sent
+	blocked    bool                     // paused by BetaSeries: it is down or asks to slow down
 }
 
 // ApplyEvents sends finished plays to BetaSeries, in order.
 //
 // Each RETRY result uses up one of the few attempts Silo gives an event. So
-// when every event has to wait, the whole batch fails instead: Silo then keeps
-// the events and their attempts, however long BetaSeries is down.
+// when BetaSeries is down, the whole batch fails instead: Silo then keeps the
+// events and their attempts, however long that lasts. But when BetaSeries works
+// and only these events fail, they must use up their attempts: Silo offers the
+// same batch again until it is settled, and the rest would wait forever.
 func (s *Server) ApplyEvents(ctx context.Context, request *pluginv1.WatchSyncApplyEventsRequest) (*pluginv1.WatchSyncApplyEventsResponse, error) {
 	conn, fault := readConnection(request.GetContext())
 	if fault != nil {
@@ -69,14 +71,14 @@ func (s *Server) ApplyEvents(ctx context.Context, request *pluginv1.WatchSyncApp
 		}
 		results = append(results, result)
 	}
-	if fault := commonRetryFault(results); fault != nil {
+	if fault := s.outageFault(ctx, current, results); fault != nil {
 		return &pluginv1.WatchSyncApplyEventsResponse{Fault: fault}, nil
 	}
 	return &pluginv1.WatchSyncApplyEventsResponse{Results: results}, nil
 }
 
-// prepare looks up all the batch's episodes in one call. Those it does not find
-// are looked up again one by one, in case one of them made the call fail.
+// prepare looks up all the batch's episodes in one call. If that fails, they are
+// looked up one by one, in case one of them is the cause.
 func (s *Server) prepare(ctx context.Context, current *batch, events []*pluginv1.WatchSyncEvent) *pluginv1.WatchSyncFault {
 	var plays []*pluginv1.WatchSyncEvent
 	for _, event := range events {
@@ -85,25 +87,31 @@ func (s *Server) prepare(ctx context.Context, current *batch, events []*pluginv1
 		}
 	}
 	tvdbIDs := episodeTVDBIDs(plays)
-	if len(tvdbIDs) < 2 {
+	if len(tvdbIDs) == 0 {
 		return nil
 	}
 	episodes, err := s.lookUpEpisodes(ctx, current.conn, tvdbIDs)
 	current.episodes = episodes
-	return current.noteFailure(err)
+	fault := s.noteFailure(ctx, current, err)
+	current.outages = 0 // one bad episode can fail this call, so it proves nothing
+	return fault
 }
 
-// commonRetryFault returns the latest fault if every event must be retried,
-// and nil if any event was settled.
-func commonRetryFault(results []*pluginv1.WatchSyncApplyResult) *pluginv1.WatchSyncFault {
-	var latest *pluginv1.WatchSyncFault
+// outageFault returns a fault if no event was settled because of BetaSeries
+// itself.
+func (s *Server) outageFault(ctx context.Context, current *batch, results []*pluginv1.WatchSyncApplyResult) *pluginv1.WatchSyncFault {
 	for _, result := range results {
 		if result.GetStatus() != pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_RETRY {
 			return nil
 		}
-		latest = result.GetFault()
 	}
-	return latest
+	if current.blocked || len(results) == 0 {
+		return current.paused
+	}
+	if _, err := s.fetchMember(ctx, current.conn); err != nil {
+		return faultOf(err)
+	}
+	return nil
 }
 
 // applyEvent handles one event. It returns a fault only when BetaSeries refuses
@@ -123,45 +131,47 @@ func (s *Server) applyEvent(ctx context.Context, current *batch, event *pluginv1
 		return retryResult(event, current.paused), nil
 	}
 	changed, err := s.markWatched(ctx, current, event)
-	return current.record(event, changed, err)
-}
-
-// record turns the outcome of one event into its result.
-func (b *batch) record(event *pluginv1.WatchSyncEvent, changed bool, err error) (*pluginv1.WatchSyncApplyResult, *pluginv1.WatchSyncFault) {
-	if fault := b.noteFailure(err); fault != nil {
+	if fault := s.noteFailure(ctx, current, err); fault != nil {
 		return nil, fault
 	}
+	return outcome(event, changed, err), nil
+}
+
+// outcome turns what happened to one event into its result.
+func outcome(event *pluginv1.WatchSyncEvent, changed bool, err error) *pluginv1.WatchSyncApplyResult {
 	var refused rejection
 	switch {
 	case err == nil && changed:
-		return newResult(event, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_APPLIED, nil), nil
+		return newResult(event, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_APPLIED, nil)
 	case err == nil:
-		return newResult(event, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_NO_CHANGE, nil), nil
+		return newResult(event, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_NO_CHANGE, nil)
 	case errors.As(err, &refused):
-		return rejectedResult(event, refused), nil
+		return rejectedResult(event, refused)
 	case asFailure(err).kind == failureNotFound:
-		return rejectedResult(event, reject("BetaSeries ne connaît pas ce titre / BetaSeries does not know this title")), nil
+		return rejectedResult(event, reject("BetaSeries ne connaît pas ce titre / BetaSeries does not know this title"))
 	default:
-		return retryResult(event, faultOf(err)), nil
+		return retryResult(event, faultOf(err))
 	}
 }
 
-// noteFailure pauses the batch when calling BetaSeries again is pointless. It
+// noteFailure stops the batch when calling BetaSeries again is pointless. It
 // returns a fault if the whole batch must fail.
-func (b *batch) noteFailure(err error) *pluginv1.WatchSyncFault {
-	kind := asFailure(err).kind
-	if err == nil || kind != failureUnavailable {
-		b.outages = 0
-	}
-	switch kind {
+func (s *Server) noteFailure(ctx context.Context, current *batch, err error) *pluginv1.WatchSyncFault {
+	switch asFailure(err).kind {
 	case failureUnauthorized:
 		return faultOf(err)
 	case failureRateLimited:
-		b.paused = faultOf(err)
+		current.paused, current.blocked = faultOf(err), true
 	case failureUnavailable:
-		if b.outages++; b.outages >= maxOutages {
-			b.paused = faultOf(err)
+		if current.outages++; current.outages < maxOutages {
+			return nil
 		}
+		current.outages = 0
+		if _, err := s.fetchMember(ctx, current.conn); err != nil {
+			current.paused, current.blocked = faultOf(err), true
+		}
+	default:
+		current.outages = 0
 	}
 	return nil
 }

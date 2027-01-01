@@ -77,7 +77,7 @@ func TestEpisodesAreLookedUpTogether(t *testing.T) {
 	fake := newFakeBetaSeries(t)
 	apply(t, newTestServer(fake.URL), watchedEvent("1", "2"), watchedEvent("2", "3"), watchedEvent("3", "2"), watchedEvent("4", "4"))
 	lookups := fake.received("GET /episodes/display")
-	if len(lookups) != 1 || lookups[0].values.Get("thetvdb_id") != "2,3,4" {
+	if len(lookups) != 1 || lookups[0].values.Get("thetvdb_id") != "2,2,3,4" {
 		t.Fatalf("looked up %v", lookups)
 	}
 }
@@ -85,17 +85,24 @@ func TestEpisodesAreLookedUpTogether(t *testing.T) {
 func TestOneUnknownEpisodeDoesNotHideTheOthers(t *testing.T) {
 	events := []*pluginv1.WatchSyncEvent{watchedEvent("1", "2"), watchedEvent("2", "999"), watchedEvent("3", "3")}
 	t.Run("left out of the answer", func(t *testing.T) {
-		wantStatuses(t, apply(t, newTestServer(newFakeBetaSeries(t).URL), events...), applied, rejected, applied)
+		fake := newFakeBetaSeries(t)
+		wantStatuses(t, apply(t, newTestServer(fake.URL), events...), applied, rejected, applied)
+		if got := len(fake.received("GET /episodes/display")); got != 1 {
+			t.Errorf("made %d lookups, want 1", got)
+		}
 	})
 	t.Run("fails the whole lookup", func(t *testing.T) {
 		fake := newFakeBetaSeries(t)
-		fake.intercept = func(route string, values url.Values, _ int) *answer {
-			if route == "GET /episodes/display" && strings.Contains(values.Get("thetvdb_id"), "999") {
-				return apiError("4001")
+		fake.intercept = func(route string, values url.Values, n int) *answer {
+			if route == "GET /episodes/display" && n == 1 {
+				return &answer{500, "<html>"}
 			}
 			return nil
 		}
 		wantStatuses(t, apply(t, newTestServer(fake.URL), events...), applied, rejected, applied)
+	})
+	t.Run("alone", func(t *testing.T) {
+		wantStatuses(t, apply(t, newTestServer(newFakeBetaSeries(t).URL), watchedEvent("1", "999")), rejected)
 	})
 }
 
@@ -110,9 +117,10 @@ func TestEpisodeWithoutTVDBIDIsFoundByNumber(t *testing.T) {
 	t.Run("wrong number in the answer", func(t *testing.T) {
 		fake := newFakeBetaSeries(t)
 		fake.numbered["72108/21/9"] = "10414192" // answers with episode 8
-		other := watchedEvent("1", "")
-		other.Media.EpisodeNumber = 9
-		wantStatuses(t, apply(t, newTestServer(fake.URL), other), rejected)
+		fake.numbered["72108/20/8"] = "10414192" // answers with season 21
+		otherNumber, otherSeason := watchedEvent("1", ""), watchedEvent("2", "")
+		otherNumber.Media.EpisodeNumber, otherSeason.Media.SeasonNumber = 9, 20
+		wantStatuses(t, apply(t, newTestServer(fake.URL), otherNumber, otherSeason), rejected, rejected)
 		if len(fake.received(markEpisode)) != 0 {
 			t.Error("an episode was marked by mistake")
 		}
@@ -127,6 +135,34 @@ func TestEpisodeWithoutTVDBIDIsFoundByNumber(t *testing.T) {
 			t.Errorf("got %v", response)
 		}
 	})
+}
+
+// BetaSeries may not have the TVDB ID of a new episode yet. If it has another
+// ID at that number, the two sites count differently, and it is another episode.
+func TestUnknownTVDBIDIsFoundByNumberOnlyWhenSafe(t *testing.T) {
+	fake := newFakeBetaSeries(t)
+	wantStatuses(t, apply(t, newTestServer(fake.URL), watchedEvent("1", "999")), rejected)
+	if fake.episodes["10414192"].watched {
+		t.Error("an episode with another TVDB ID was marked")
+	}
+	fake.episodes["10414192"].noTVDB = true
+	wantStatuses(t, apply(t, newTestServer(fake.URL), watchedEvent("1", "999")), applied)
+}
+
+func TestMovieToWatchBecomesWatched(t *testing.T) {
+	fake := newFakeBetaSeries(t)
+	fake.movies["imdb_id=tt21357150"].toWatch = true
+	wantStatuses(t, apply(t, newTestServer(fake.URL), movieEvent("1")), applied)
+}
+
+func TestFailedMovieLookupIsNotAnUnknownMovie(t *testing.T) {
+	for want, reply := range map[pluginv1.WatchSyncFaultCode]*answer{temporary: {503, ""}, badToken: apiError("2001")} {
+		fake := newFakeBetaSeries(t)
+		fake.intercept = func(string, url.Values, int) *answer { return reply }
+		if got := apply(t, newTestServer(fake.URL), movieEvent("1")).GetFault().GetCode(); got != want {
+			t.Errorf("fault = %v, want %v", got, want)
+		}
+	}
 }
 
 func TestMovieIsFoundByIMDbThenTMDB(t *testing.T) {
@@ -155,35 +191,4 @@ func TestMovieIsFoundByIMDbThenTMDB(t *testing.T) {
 			t.Error("BetaSeries was called")
 		}
 	})
-}
-
-func TestShowIsAddedWhenBetaSeriesAsksForIt(t *testing.T) {
-	fake := newFakeBetaSeries(t)
-	fake.intercept = func(route string, _ url.Values, n int) *answer {
-		if route == markEpisode && n == 1 {
-			return apiError("2004")
-		}
-		return nil
-	}
-	wantStatuses(t, apply(t, newTestServer(fake.URL), watchedEvent("1", "2")), applied)
-	added := fake.received("POST /shows/show")
-	if len(added) != 1 || added[0].values.Get("id") != "77" || len(fake.received(markEpisode)) != 2 {
-		t.Fatalf("sent %v", fake.received(""))
-	}
-}
-
-func TestAddingTheShowIsTriedOnce(t *testing.T) {
-	fake := newFakeBetaSeries(t)
-	fake.intercept = func(route string, _ url.Values, _ int) *answer {
-		if route == markEpisode {
-			return apiError("2004")
-		}
-		return nil
-	}
-	if got := apply(t, newTestServer(fake.URL), watchedEvent("1", "2")).GetFault().GetCode(); got != temporary {
-		t.Errorf("fault = %v", got)
-	}
-	if len(fake.received(markEpisode)) != 2 {
-		t.Errorf("sent %v", fake.received(""))
-	}
 }

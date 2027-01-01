@@ -51,7 +51,6 @@ func mustLoadZone(name string) *time.Location {
 // title is an episode or a movie on BetaSeries.
 type title struct {
 	id      int
-	showID  int // episodes only
 	watched bool
 }
 
@@ -60,15 +59,12 @@ type apiEpisode struct {
 	TVDBID  int `json:"thetvdb_id"`
 	Season  int `json:"season"`
 	Episode int `json:"episode"`
-	Show    struct {
-		ID int `json:"id"`
-	} `json:"show"`
-	User struct {
+	User    struct {
 		Seen bool `json:"seen"`
 	} `json:"user"`
 }
 
-func (e apiEpisode) title() title { return title{id: e.ID, showID: e.Show.ID, watched: e.User.Seen} }
+func (e apiEpisode) title() title { return title{id: e.ID, watched: e.User.Seen} }
 
 // markWatched marks the event's title, unless it already is: marking it again
 // would replace the date. It reports whether BetaSeries changed.
@@ -96,9 +92,7 @@ func (s *Server) markWatched(ctx context.Context, current *batch, event *pluginv
 	if err != nil || found.watched || current.marked[key] {
 		return false, err
 	}
-	if err := mark(); asFailure(err).kind == failureAlreadyDone {
-		return false, nil
-	} else if err != nil {
+	if err := mark(); err != nil {
 		return false, err
 	}
 	current.marked[key] = true
@@ -108,14 +102,6 @@ func (s *Server) markWatched(ctx context.Context, current *batch, event *pluginv
 func (s *Server) markEpisode(ctx context.Context, conn connection, episode title, form url.Values) error {
 	form.Set("id", strconv.Itoa(episode.id))
 	form.Set("bulk", "false") // or every earlier episode is marked too
-	err := s.api.post(ctx, conn, "/episodes/watched", form)
-	if asFailure(err).kind != failureNotInAccount || episode.showID == 0 {
-		return err
-	}
-	if err := s.api.post(ctx, conn, "/shows/show", url.Values{"id": {strconv.Itoa(episode.showID)}}); err != nil &&
-		asFailure(err).kind != failureAlreadyDone {
-		return err
-	}
 	return s.api.post(ctx, conn, "/episodes/watched", form)
 }
 
@@ -128,44 +114,62 @@ func (s *Server) markMovie(ctx context.Context, conn connection, movie title, fo
 	return s.api.post(ctx, conn, "/movies/movie", form)
 }
 
-// findEpisode uses the episode's TVDB ID. Without one, it uses the show's TVDB
-// ID and the episode's number.
+// findEpisode uses the episode's TVDB ID, then the show's TVDB ID and the
+// episode's number.
 func (s *Server) findEpisode(ctx context.Context, current *batch, media *pluginv1.WatchSyncMedia) (title, error) {
-	if tvdbID := episodeTVDBID(media); tvdbID != "" {
-		if episode, known := current.episodes[tvdbID]; known {
+	tvdbID := episodeTVDBID(media)
+	if tvdbID != "" {
+		episodes := current.episodes
+		if episodes == nil { // the lookup of the whole batch failed
+			var err error
+			if episodes, err = s.lookUpEpisodes(ctx, current.conn, []string{tvdbID}); err != nil {
+				return title{}, err
+			}
+		}
+		if episode, known := episodes[tvdbID]; known {
 			return episode, nil
 		}
-		found, err := s.lookUpEpisodes(ctx, current.conn, []string{tvdbID})
-		if episode, known := found[tvdbID]; known {
-			return episode, nil
-		}
-		return title{}, notFoundAs(errUnknownEpisode, err)
 	}
+	return s.findEpisodeByNumber(ctx, current.conn, media, tvdbID != "")
+}
+
+// findEpisodeByNumber skips an episode that has a TVDB ID if hasTVDBID says that
+// the wanted one has another: the two sites then count episodes differently.
+func (s *Server) findEpisodeByNumber(ctx context.Context, conn connection, media *pluginv1.WatchSyncMedia, hasTVDBID bool) (title, error) {
 	showID := media.GetSeriesExternalIds()["tvdb"]
 	if !numericIDPattern.MatchString(showID) || media.GetEpisodeNumber() <= 0 {
+		if hasTVDBID {
+			return title{}, errUnknownEpisode
+		}
 		return title{}, errMissingEpisodeID
 	}
 	season, number := int(media.GetSeasonNumber()), int(media.GetEpisodeNumber())
 	var answer struct {
 		Episodes []apiEpisode `json:"episodes"`
 	}
-	err := s.api.get(ctx, current.conn, "/shows/episodes", url.Values{
+	err := s.api.get(ctx, conn, "/shows/episodes", url.Values{
 		"thetvdb_id": {showID}, "season": {strconv.Itoa(season)}, "episode": {strconv.Itoa(number)},
 	}, &answer)
+	if err != nil && asFailure(err).kind != failureNotFound {
+		return title{}, err
+	}
 	for _, episode := range answer.Episodes {
-		if episode.ID != 0 && episode.Season == season && episode.Episode == number {
+		if episode.ID != 0 && episode.Season == season && episode.Episode == number && (!hasTVDBID || episode.TVDBID == 0) {
 			return episode.title(), nil
 		}
 	}
-	return title{}, notFoundAs(errUnknownEpisode, err)
+	return title{}, errUnknownEpisode
 }
 
 // lookUpEpisodes returns the episodes BetaSeries knows, by TVDB ID.
 func (s *Server) lookUpEpisodes(ctx context.Context, conn connection, tvdbIDs []string) (map[string]title, error) {
+	// For a single ID, BetaSeries answers in another format, and with a general
+	// error if it is unknown. Repeating the first one always gives a list.
+	query := url.Values{"thetvdb_id": {tvdbIDs[0] + "," + strings.Join(tvdbIDs, ",")}}
 	var answer struct {
 		Episodes []apiEpisode `json:"episodes"`
 	}
-	if err := s.api.get(ctx, conn, "/episodes/display", url.Values{"thetvdb_id": {strings.Join(tvdbIDs, ",")}}, &answer); err != nil {
+	if err := s.api.get(ctx, conn, "/episodes/display", query, &answer); err != nil {
 		return nil, err
 	}
 	found := make(map[string]title, len(answer.Episodes))
@@ -193,7 +197,7 @@ func (s *Server) findMovie(ctx context.Context, conn connection, media *pluginv1
 			Movie struct {
 				ID   int `json:"id"`
 				User struct {
-					Status *int `json:"status"`
+					Status int `json:"status"`
 				} `json:"user"`
 			} `json:"movie"`
 		}
@@ -202,7 +206,7 @@ func (s *Server) findMovie(ctx context.Context, conn connection, media *pluginv1
 			return title{}, err
 		}
 		if movie := answer.Movie; movie.ID != 0 {
-			return title{id: movie.ID, watched: movie.User.Status != nil && *movie.User.Status == stateWatched}, nil
+			return title{id: movie.ID, watched: movie.User.Status == stateWatched}, nil
 		}
 	}
 	return title{}, errUnknownMovie
@@ -225,12 +229,4 @@ func episodeTVDBIDs(events []*pluginv1.WatchSyncEvent) []string {
 		}
 	}
 	return ids
-}
-
-// notFoundAs returns notFound if a lookup found nothing, and err if it failed.
-func notFoundAs(notFound rejection, err error) error {
-	if err == nil || asFailure(err).kind == failureNotFound {
-		return notFound
-	}
-	return err
 }

@@ -40,6 +40,8 @@ func apiError(code string) *answer {
 type fakeTitle struct {
 	id      int
 	watched bool
+	toWatch bool   // movies only
+	noTVDB  bool   // episodes only: BetaSeries has no TVDB ID for it
 	date    string // as received
 }
 
@@ -100,7 +102,10 @@ func (f *fakeBetaSeries) answer(route string, values url.Values) *answer {
 		return f.displayEpisodes(strings.Split(values.Get("thetvdb_id"), ","))
 	case "GET /shows/episodes":
 		key := values.Get("thetvdb_id") + "/" + values.Get("season") + "/" + values.Get("episode")
-		return f.displayEpisodes([]string{f.numbered[key]})
+		if episode := f.describe(f.numbered[key]); episode != nil {
+			return success("episodes", []any{episode})
+		}
+		return success("episodes", []any{})
 	case "POST /episodes/watched":
 		return mark(f.episodes, values, "episode")
 	case "GET /movies/movie":
@@ -112,32 +117,53 @@ func (f *fakeBetaSeries) answer(route string, values url.Values) *answer {
 		return apiError("4001")
 	case "POST /movies/movie":
 		return mark(f.movies, values, "movie")
-	case "POST /shows/show":
-		return success("show", map[string]any{"id": 77})
 	default:
 		return &answer{http.StatusNotImplemented, "unexpected route " + route}
 	}
 }
 
+// displayEpisodes answers as BetaSeries does: one ID gives "episode" or an
+// error, and several give "episodes" next to an error for each unknown one.
 func (f *fakeBetaSeries) displayEpisodes(tvdbIDs []string) *answer {
-	found := []map[string]any{}
+	found, failed := []any{}, []any{}
 	for _, tvdbID := range tvdbIDs {
-		if episode := f.episodes[tvdbID]; episode != nil {
-			found = append(found, map[string]any{
-				"id": episode.id, "thetvdb_id": json.RawMessage(tvdbID), "season": 21, "episode": 8,
-				"show": map[string]any{"id": 77}, "user": map[string]any{"seen": episode.watched},
-			})
+		if episode := f.describe(tvdbID); episode != nil {
+			found = append(found, episode)
+		} else {
+			failed = append(failed, map[string]any{"code": 0, "text": "Aucun épisode trouvé"})
 		}
 	}
-	if len(found) == 0 {
-		return apiError("4001")
+	switch {
+	case len(tvdbIDs) > 1:
+		return &answer{http.StatusOK, jsonText(map[string]any{"episodes": found, "errors": failed})}
+	case len(found) == 1:
+		return success("episode", found[0])
+	default:
+		return apiError("0")
 	}
-	return success("episodes", found)
+}
+
+func (f *fakeBetaSeries) describe(tvdbID string) any {
+	episode := f.episodes[tvdbID]
+	if episode == nil {
+		return nil
+	}
+	shownID := json.RawMessage(tvdbID)
+	if episode.noTVDB {
+		shownID = json.RawMessage("null")
+	}
+	return map[string]any{
+		"id": episode.id, "thetvdb_id": shownID, "season": 21, "episode": 8,
+		"user": map[string]any{"seen": episode.watched},
+	}
 }
 
 func mark(titles map[string]*fakeTitle, values url.Values, name string) *answer {
 	for _, title := range titles {
 		if values.Get("id") == jsonText(title.id) {
+			if title.watched && name == "episode" {
+				return apiError("0")
+			}
 			title.watched, title.date = true, values.Get("date")
 			return success(name, map[string]any{"id": title.id})
 		}
@@ -145,11 +171,15 @@ func mark(titles map[string]*fakeTitle, values url.Values, name string) *answer 
 	return apiError("4001")
 }
 
-func status(movie *fakeTitle) any {
-	if movie.watched {
+func status(movie *fakeTitle) int {
+	switch {
+	case movie.watched:
 		return 1
+	case movie.toWatch:
+		return 0
+	default:
+		return -1 // not in the account
 	}
-	return nil
 }
 
 func success(name string, value any) *answer {

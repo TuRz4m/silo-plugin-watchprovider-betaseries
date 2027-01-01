@@ -2,7 +2,9 @@ package provider
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -138,12 +140,11 @@ func TestApplyEventsHandlesFailures(t *testing.T) {
 		{"one bad item does not block the others", []*answer{broken, nil}, noFaultCode, statuses{retry, applied, applied}, 3},
 		{"one unknown error does not block the others", []*answer{apiError("9999"), nil}, noFaultCode, statuses{retry, applied, applied}, 3},
 		{"one unknown item does not block the others", []*answer{apiError("4001"), nil}, noFaultCode, statuses{rejected, applied, applied}, 3},
-		{"already marked meanwhile", []*answer{apiError("2003"), nil}, noFaultCode, statuses{noChange, applied, applied}, 3},
-		{"every item fails", []*answer{broken}, temporary, nil, 3},
-		{"unavailable from the start", []*answer{unavailable}, temporary, nil, 2},
-		{"error page from the start", []*answer{{404, "<html>"}}, temporary, nil, 2},
-		{"blocked from the start", []*answer{{403, ""}}, temporary, nil, 2},
-		{"redirected from the start", []*answer{{302, ""}}, temporary, nil, 2},
+		{"already marked meanwhile", []*answer{apiError("0"), nil}, noFaultCode, statuses{retry, applied, applied}, 3},
+		// BetaSeries works, so the items are the problem. They must use up their
+		// attempts, or they would block the queue for good.
+		{"every item fails", []*answer{broken}, noFaultCode, statuses{retry, retry, retry}, 3},
+		{"every item times out", []*answer{{504, ""}}, noFaultCode, statuses{retry, retry, retry}, 3},
 		{"first item times out, others work", []*answer{{504, ""}, nil}, noFaultCode, statuses{retry, applied, applied}, 3},
 		{"failures on both sides of a success", []*answer{unavailable, nil, unavailable}, noFaultCode, statuses{retry, applied, retry}, 3},
 		{"rate limited from the start", []*answer{{429, ""}}, rateLimited, nil, 1},
@@ -185,7 +186,7 @@ func TestOutageWhileLookingUpKeepsTheAttempts(t *testing.T) {
 		want  pluginv1.WatchSyncFaultCode
 		calls int
 	}{
-		"outage": {&answer{503, ""}, temporary, 2}, "rate limit": {&answer{429, ""}, rateLimited, 1}, "token": {apiError("2001"), badToken, 1},
+		"outage": {&answer{503, ""}, temporary, 4}, "rate limit": {&answer{429, ""}, rateLimited, 1}, "token": {apiError("2001"), badToken, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fake := newFakeBetaSeries(t)
@@ -199,6 +200,69 @@ func TestOutageWhileLookingUpKeepsTheAttempts(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The first episodes of the queue come back at every sync.
+func TestBadEpisodesAtTheHeadDoNotBlockTheOthers(t *testing.T) {
+	for name, reply := range map[string]*answer{
+		"time out": {504, ""}, "error": {500, ""}, "unexpected fields": {200, `{"episodes":[{"id":"x"}],"errors":[]}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := newFakeBetaSeries(t)
+			fake.intercept = func(route string, values url.Values, _ int) *answer {
+				ids := strings.Split(values.Get("thetvdb_id"), ",")
+				if route == "GET /episodes/display" && (slices.Contains(ids, "2") || slices.Contains(ids, "3")) {
+					return reply
+				}
+				return nil
+			}
+			response := apply(t, newTestServer(fake.URL), watchedEvent("1", "2"), watchedEvent("2", "3"), watchedEvent("3", "4"), watchedEvent("4", "5"))
+			wantStatuses(t, response, retry, retry, applied, applied)
+		})
+	}
+}
+
+// Only failures in a row count as an outage.
+func TestScatteredFailuresAreNotAnOutage(t *testing.T) {
+	fake := newFakeBetaSeries(t)
+	fake.intercept = func(route string, _ url.Values, n int) *answer {
+		if route == "GET /members/infos" || route == markEpisode && n%2 == 1 {
+			return &answer{503, ""}
+		}
+		return nil
+	}
+	response := apply(t, newTestServer(fake.URL), watchedEvent("1", "10414192"), watchedEvent("2", "2"), watchedEvent("3", "3"), watchedEvent("4", "4"))
+	wantStatuses(t, response, retry, applied, retry, applied)
+}
+
+func TestErrorPagesAreAnOutage(t *testing.T) {
+	for _, reply := range []*answer{{404, "<html>"}, {403, ""}, {302, ""}, {200, "<html>"}} {
+		fake := newFakeBetaSeries(t)
+		fake.intercept = func(string, url.Values, int) *answer { return reply }
+		if got := apply(t, newTestServer(fake.URL), watchedEvent("1", "2"), watchedEvent("2", "3")).GetFault(); got.GetCode() != temporary {
+			t.Errorf("%v: fault = %v", reply, got)
+		}
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Silo gives up on a call after two minutes, and the results are then lost.
+func TestABatchEndsBeforeSiloGivesUp(t *testing.T) {
+	if timeout := newHTTPClient().Timeout; timeout <= 0 || batchBudget+timeout > batchLimit {
+		t.Errorf("a single call may take %v", timeout)
+	}
+	server := newTestServer("http://unused.invalid")
+	// No timeout of its own, so that the batch's limit shows.
+	server.api.http = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		if deadline, ok := r.Context().Deadline(); !ok || time.Until(deadline) > 115*time.Second {
+			t.Error("a call could outlast Silo's deadline")
+		}
+		return nil, http.ErrHandlerTimeout
+	})}
+	apply(t, server, watchedEvent("1", "2"))
 }
 
 func TestSettledEventsStillGetResultsDuringAnOutage(t *testing.T) {

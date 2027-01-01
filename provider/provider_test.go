@@ -58,6 +58,20 @@ func TestGetAccountFailures(t *testing.T) {
 	}
 }
 
+// Silo throws a new login away if this fails.
+func TestGetAccountSurvivesABriefFailure(t *testing.T) {
+	fake := newFakeBetaSeries(t)
+	fake.intercept = func(_ string, _ url.Values, n int) *answer {
+		if n == 1 {
+			return &answer{502, ""}
+		}
+		return nil
+	}
+	if got := getAccount(t, newTestServer(fake.URL), authContext()); got.GetAccount().GetUsername() != "Someone" {
+		t.Fatalf("got %v", got)
+	}
+}
+
 // Connections made by 0.2.0 hold a webhook token and no app key.
 func TestOldOrBrokenConnectionsMustReconnect(t *testing.T) {
 	for name, change := range map[string]func(*pluginv1.WatchSyncCredentials){
