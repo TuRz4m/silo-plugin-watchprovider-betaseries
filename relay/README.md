@@ -28,15 +28,16 @@ You need Docker, and an HTTPS proxy such as nginx, Caddy or Traefik.
    docker compose ps        # must say "healthy"
    ```
 
-3. Send your HTTPS address to `127.0.0.1:8080`, as described below.
+3. Send your HTTPS address to `127.0.0.1:8020`, as described below.
 
 ## Behind your HTTPS proxy
 
 The proxy must tell the relay who the visitor is, in the `X-Forwarded-For` header.
 
-- **nginx:** `proxy_pass http://127.0.0.1:8080;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`
-- **Caddy:** `reverse_proxy 127.0.0.1:8080` is enough.
-- **A proxy in Docker:** connect it to the `silo-relay` network with a fixed address, such as `172.30.77.10`, and send it to `relay:8080`. Set `RELAY_TRUSTED_PROXIES` to that address, and remove the `ports` lines from `compose.yaml`.
+- **nginx:** `proxy_pass http://127.0.0.1:8020;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`
+- **Caddy:** `reverse_proxy 127.0.0.1:8020` is enough.
+- **Nginx Proxy Manager:** see [below](#nginx-proxy-manager).
+- **Another proxy in Docker:** connect it to the `silo-relay` network with a fixed address, such as `172.30.77.10`, and send it to `relay:8020`. Set `RELAY_TRUSTED_PROXIES` to that address, and remove the `ports` lines from `compose.yaml`.
 - **Cloudflare in front of your proxy:** never put Cloudflare's networks in `RELAY_TRUSTED_PROXIES`. Its customers can send requests from them, with any address they like. Let your proxy find the visitor instead, and accept connections only from Cloudflare. In nginx:
 
   ```nginx
@@ -47,6 +48,39 @@ The proxy must tell the relay who the visitor is, in the `X-Forwarded-For` heade
   ```
 
 The relay believes this header only from the addresses in `RELAY_TRUSTED_PROXIES`. Keep the `127.0.0.1` in `compose.yaml`: without it, someone could reach the relay without the proxy and may appear to be it.
+
+### Nginx Proxy Manager
+
+These steps are for Nginx Proxy Manager in Docker, on the same machine as the relay.
+
+1. Connect it to the relay's network with a fixed address. In **its** `compose.yaml`, keep the networks it already has and add this one:
+
+   ```yaml
+   services:
+     app: # the name of your Nginx Proxy Manager service
+       networks:
+         default:
+         silo-relay:
+           ipv4_address: 172.30.77.10
+
+   networks:
+     silo-relay:
+       external: true
+   ```
+
+   Start the relay first, since it creates the network. Then run `docker compose up -d` for Nginx Proxy Manager.
+
+2. In the relay's `.env`, set `RELAY_TRUSTED_PROXIES=172.30.77.10`, then run `docker compose up -d`.
+
+3. Add a proxy host with your domain, scheme `http`, forward hostname `relay` and port `8020`. In the **SSL** tab, request a certificate and turn on **Force SSL**.
+
+4. In its **Advanced** tab (the gear icon in recent versions), paste:
+
+   ```nginx
+   set_real_ip_from 127.0.0.1;
+   ```
+
+   Don't skip this. By default, Nginx Proxy Manager lets visitors that come through Cloudflare or Amazon CloudFront give any address they like, so they could pretend to be your Silo server. If you use Cloudflare's proxy for this domain, paste the Cloudflare lines above instead, without the `proxy_set_header` line.
 
 ## Choose who can use it
 
@@ -73,4 +107,4 @@ Each address can start 5 logins per minute, and all addresses together 60.
 | `BETASERIES_CLIENT_SECRET_FILE` | | A file that holds the secret, such as a Docker secret. Keep it outside this repository |
 | `RELAY_ALLOWED_IPS` | yes | Who may use the relay, or `*` |
 | `RELAY_TRUSTED_PROXIES` | behind a proxy | Addresses of your HTTPS proxies |
-| `RELAY_ADDR` | | Where the relay listens, `:8080` by default |
+| `RELAY_ADDR` | | Where the relay listens, `:8020` by default |

@@ -9,7 +9,7 @@ services:
     ports:
       # Only this machine can connect, so visitors must come through your HTTPS
       # proxy. Keep 127.0.0.1: see "Behind your HTTPS proxy" in README.md.
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8020:8020"
     networks: [relay]
     read_only: true
     cap_drop: [ALL]

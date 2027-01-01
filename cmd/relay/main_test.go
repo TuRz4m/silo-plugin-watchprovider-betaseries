@@ -83,7 +83,7 @@ func TestRefusesToStartWithoutSettings(t *testing.T) {
 
 func TestHealthURL(t *testing.T) {
 	for addr, want := range map[string]string{
-		"":               "http://127.0.0.1:8080/healthz",
+		"":               "http://127.0.0.1:8020/healthz",
 		":9000":          "http://127.0.0.1:9000/healthz",
 		"0.0.0.0:9000":   "http://127.0.0.1:9000/healthz",
 		"[::]:9000":      "http://127.0.0.1:9000/healthz",

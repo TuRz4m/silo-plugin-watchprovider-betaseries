@@ -20,7 +20,7 @@ const (
 	envAddr             = "RELAY_ADDR"
 
 	// DefaultAddr is where the relay listens unless RELAY_ADDR says otherwise.
-	DefaultAddr = ":8080"
+	DefaultAddr = ":8020"
 )
 
 // Config holds the relay's settings.

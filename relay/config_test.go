@@ -28,7 +28,7 @@ func TestLoadConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.ClientID != "fakekey" || config.ClientSecret != testSecret || config.Addr != ":8080" {
+	if config.ClientID != "fakekey" || config.ClientSecret != testSecret || config.Addr != ":8020" {
 		t.Fatalf("unexpected config for %q on %q", config.ClientID, config.Addr)
 	}
 	if !config.Access.Allows(netip.MustParseAddr("10.1.2.3")) || config.Access.Allows(netip.MustParseAddr("203.0.113.8")) {

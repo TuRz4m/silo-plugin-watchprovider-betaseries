@@ -8,6 +8,6 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /relay ./cmd/relay
 
 FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=build /relay /relay
-EXPOSE 8080
+EXPOSE 8020
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s CMD ["/relay", "-healthcheck"]
 ENTRYPOINT ["/relay"]
