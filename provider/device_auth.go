@@ -51,7 +51,7 @@ func (d *DeviceAuthorization) Start(ctx context.Context, request *pluginv1.Watch
 func (d *DeviceAuthorization) Poll(ctx context.Context, request *pluginv1.WatchSyncDeviceAuthorizationServicePollRequest) (*pluginv1.WatchSyncDeviceAuthorizationServicePollResponse, error) {
 	fault := checkCapability(request.GetCapabilityId())
 	if fault == nil && len(request.GetProviderState()) == 0 {
-		fault = invalidRequest(errors.New("Connexion incomplète : recommencez / Incomplete login: start again"))
+		fault = invalidRequest(errors.New("Connexion incomplète : recommencez"))
 	}
 	if fault != nil {
 		return &pluginv1.WatchSyncDeviceAuthorizationServicePollResponse{Fault: fault}, nil

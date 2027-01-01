@@ -86,7 +86,7 @@ func TestOldOrBrokenConnectionsMustReconnect(t *testing.T) {
 			change(authenticated.Credentials)
 			fake := newFakeBetaSeries(t)
 			fault := getAccount(t, newTestServer(fake.URL), authenticated).GetFault()
-			if fault.GetCode() != badToken || !strings.Contains(fault.GetSafeMessage(), "connect again") {
+			if fault.GetCode() != badToken || !strings.Contains(fault.GetSafeMessage(), "reconnectez") {
 				t.Fatalf("fault = %v", fault)
 			}
 			if len(fake.received("")) != 0 {

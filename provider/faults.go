@@ -28,7 +28,7 @@ func reconnectFault(message string) *pluginv1.WatchSyncFault {
 }
 
 func rateLimitedFault(delay time.Duration) *pluginv1.WatchSyncFault {
-	fault := newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_RATE_LIMITED, "BetaSeries demande de ralentir / BetaSeries asked to slow down")
+	fault := newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_RATE_LIMITED, "BetaSeries demande de ralentir")
 	fault.RetryAfter = durationpb.New(delay)
 	return fault
 }
@@ -39,13 +39,13 @@ func faultOf(err error) *pluginv1.WatchSyncFault {
 	failure := asFailure(err)
 	switch failure.kind {
 	case failureUnauthorized:
-		return reconnectFault("BetaSeries refuse cette connexion : déconnectez puis reconnectez / BetaSeries refused this connection: disconnect, then connect again")
+		return reconnectFault("BetaSeries refuse cette connexion : déconnectez puis reconnectez")
 	case failureRateLimited:
 		return rateLimitedFault(failure.retryAfter)
 	case failureUnavailable:
-		return temporaryFault("BetaSeries est injoignable / BetaSeries cannot be reached")
+		return temporaryFault("BetaSeries est injoignable")
 	default:
-		return temporaryFault(fmt.Sprintf("BetaSeries n'a pas pu traiter cet élément (code %[1]d) / BetaSeries could not process this item (code %[1]d)", failure.code))
+		return temporaryFault(fmt.Sprintf("BetaSeries n'a pas pu traiter cet élément (code %d)", failure.code))
 	}
 }
 
@@ -60,7 +60,7 @@ func asFailure(err error) apiFailure {
 
 func checkCapability(id string) *pluginv1.WatchSyncFault {
 	if id != capabilityID {
-		return newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_INVALID_REQUEST, "Service inconnu / Unknown watch provider")
+		return newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_INVALID_REQUEST, "Service inconnu")
 	}
 	return nil
 }

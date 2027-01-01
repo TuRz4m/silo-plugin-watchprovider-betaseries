@@ -1,102 +1,102 @@
-# Login relay
+# Service de connexion
 
-BetaSeries logins need the app's secret, which can't be in a public plugin. This small service keeps the secret on one server and makes the two login calls that need it. After the login, the plugin talks to BetaSeries directly.
+Pour connecter un compte, BetaSeries exige la clé secrète de l'application, qui ne peut pas figurer dans une extension publique. Ce petit service garde la clé sur un seul serveur et fait les deux appels qui en ont besoin. Ensuite, l'extension parle directement à BetaSeries.
 
-The relay stores nothing. It never logs the secret, a login code or a token.
+Le service n'enregistre rien. Il n'écrit jamais dans ses journaux la clé secrète, un code de connexion ou un jeton.
 
-| Route | Purpose |
+| Route | Rôle |
 |---|---|
-| `POST /v1/device` | Starts a login and returns the code to show |
-| `POST /v1/token` | Takes `{"device_code": "…"}` and returns `pending`, `expired`, `denied`, or `authorized` with the token and the app's public key |
-| `GET /healthz` | Says whether the relay is running |
+| `POST /v1/device` | Commence une connexion et renvoie le code à afficher |
+| `POST /v1/token` | Reçoit `{"device_code": "…"}` et renvoie `pending`, `expired`, `denied`, ou `authorized` avec le jeton et la clé publique de l'application |
+| `GET /healthz` | Indique si le service fonctionne |
 
-## Run it
+## Le lancer
 
-You need Docker, and an HTTPS proxy such as nginx, Caddy or Traefik.
+Il faut Docker et un proxy HTTPS, comme nginx, Caddy ou Traefik.
 
-1. In this folder, copy `.env.example` to `.env` and fill it in:
+1. Dans ce dossier, copiez `.env.example` vers `.env` et remplissez-le :
 
    ```sh
    cp .env.example .env
    chmod 600 .env
    ```
 
-2. Start the relay:
+2. Lancez le service :
 
    ```sh
    docker compose up -d --build
-   docker compose ps        # must say "healthy"
+   docker compose ps        # doit afficher « healthy »
    ```
 
-3. Send your HTTPS address to `127.0.0.1:8020`, as described below.
+3. Dirigez votre adresse HTTPS vers `127.0.0.1:8020`, comme expliqué ci-dessous.
 
-## Behind your HTTPS proxy
+## Derrière votre proxy HTTPS
 
-The proxy must tell the relay who the visitor is, in the `X-Forwarded-For` header.
+Le proxy doit indiquer au service qui est le visiteur, dans l'en-tête `X-Forwarded-For`.
 
-- **nginx:** `proxy_pass http://127.0.0.1:8020;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`
-- **Caddy:** `reverse_proxy 127.0.0.1:8020` is enough.
-- **Nginx Proxy Manager:** see [below](#nginx-proxy-manager).
-- **Another proxy in Docker, or on another machine:** follow steps 1 and 2 [below](#nginx-proxy-manager).
-- **Cloudflare in front of your proxy:** never put Cloudflare's networks in `RELAY_TRUSTED_PROXIES`. Its customers can send requests from them, with any address they like. Let your proxy find the visitor instead, and accept connections only from Cloudflare. In nginx:
+- **nginx :** `proxy_pass http://127.0.0.1:8020;` et `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`
+- **Caddy :** `reverse_proxy 127.0.0.1:8020` suffit.
+- **Nginx Proxy Manager :** voir [plus bas](#nginx-proxy-manager).
+- **Un autre proxy dans Docker, ou sur une autre machine :** suivez les étapes 1 et 2 [plus bas](#nginx-proxy-manager).
+- **Cloudflare devant votre proxy :** ne mettez jamais les réseaux de Cloudflare dans `RELAY_TRUSTED_PROXIES`. Ses clients peuvent envoyer des requêtes depuis ces réseaux, avec l'adresse de leur choix. Laissez plutôt votre proxy trouver le visiteur, et n'acceptez que les connexions venant de Cloudflare. Avec nginx :
 
   ```nginx
-  # One line for each network on https://www.cloudflare.com/ips
+  # Une ligne pour chaque réseau de https://www.cloudflare.com/ips
   set_real_ip_from 173.245.48.0/20;
   real_ip_header CF-Connecting-IP;
   proxy_set_header X-Forwarded-For $remote_addr;
   ```
 
-The relay believes this header only from the addresses in `RELAY_TRUSTED_PROXIES`. Visitors must come through the proxy, so port 8020 must not be reachable from the internet. From another network, `curl http://your-relay.example:8020/healthz` must fail.
+Le service ne croit cet en-tête que s'il vient d'une adresse de `RELAY_TRUSTED_PROXIES`. Les visiteurs doivent passer par le proxy : le port 8020 ne doit pas être accessible depuis internet. Depuis un autre réseau, `curl http://votre-service.example:8020/healthz` doit échouer.
 
 ### Nginx Proxy Manager
 
-The proxy only needs your server's address and port 8020. It doesn't have to join the relay's network.
+Le proxy n'a besoin que de l'adresse de votre serveur et du port 8020. Il n'a pas à rejoindre le réseau Docker du service.
 
-1. In the relay's `.env`, set `RELAY_HOST_IP`:
-   - Proxy in Docker on the same machine: `172.17.0.1`. This is the machine's own address for Docker, and nobody can reach it from outside.
-   - Proxy on another machine: the local address of the relay's machine, such as `192.168.1.20`.
+1. Dans le `.env` du service, renseignez `RELAY_HOST_IP` :
+   - Proxy dans Docker sur la même machine : `172.17.0.1`. C'est l'adresse de la machine pour Docker, inaccessible de l'extérieur.
+   - Proxy sur une autre machine : l'adresse locale de la machine du service, par exemple `192.168.1.20`.
 
-   Never use `0.0.0.0` or a public address: port 8020 would be open to the internet. A firewall such as `ufw` doesn't help, because Docker bypasses it.
+   N'utilisez jamais `0.0.0.0` ni une adresse publique : le port 8020 serait ouvert à internet. Un pare-feu comme `ufw` n'y change rien, car Docker le contourne.
 
-2. Set `RELAY_TRUSTED_PROXIES`, then run `docker compose up -d`:
-   - Proxy on the same machine: `172.30.77.1`. Docker shows the relay this address for everything that comes from its own machine.
-   - Proxy on another machine: that machine's address.
+2. Renseignez `RELAY_TRUSTED_PROXIES`, puis lancez `docker compose up -d` :
+   - Proxy sur la même machine : `172.30.77.1`. C'est l'adresse que Docker montre au service pour tout ce qui vient de sa propre machine.
+   - Proxy sur une autre machine : l'adresse de cette machine.
 
-3. Add a proxy host with your domain, scheme `http`, the address from step 1 as the forward hostname, and port `8020`. In the **SSL** tab, request a certificate and turn on **Force SSL**.
+3. Ajoutez un hôte avec votre domaine, le schéma `http`, l'adresse de l'étape 1 et le port `8020`. Dans l'onglet **SSL**, demandez un certificat et activez **Force SSL**.
 
-4. In its **Advanced** tab (the gear icon in recent versions), paste:
+4. Dans son onglet **Advanced** (l'icône d'engrenage dans les versions récentes), collez :
 
    ```nginx
    set_real_ip_from 127.0.0.1;
    ```
 
-   Don't skip this. By default, Nginx Proxy Manager lets visitors that come through Cloudflare or Amazon CloudFront give any address they like, so they could pretend to be your Silo server. If you use Cloudflare's proxy for this domain, paste the Cloudflare lines above instead, without the `proxy_set_header` line.
+   Ne sautez pas cette étape. Par défaut, Nginx Proxy Manager laisse les visiteurs qui passent par Cloudflare ou Amazon CloudFront donner l'adresse de leur choix : ils pourraient se faire passer pour votre serveur Silo. Si vous utilisez le proxy de Cloudflare pour ce domaine, collez plutôt les lignes Cloudflare ci-dessus, sans la ligne `proxy_set_header`.
 
-## Choose who can use it
+## Choisir qui peut l'utiliser
 
-`RELAY_ALLOWED_IPS` lists the addresses that may log in, seen from the relay. To find your Silo server's address, run this on that server, then look at the relay's log:
+`RELAY_ALLOWED_IPS` contient les adresses autorisées à se connecter, telles que le service les voit. Pour trouver celle de votre serveur Silo, lancez ceci sur ce serveur, puis regardez le journal du service :
 
 ```sh
-curl -X POST https://your-relay.example/v1/device
-docker compose logs relay    # on the relay's server
+curl -X POST https://votre-service.example/v1/device
+docker compose logs relay    # sur le serveur du service
 ```
 
-- `client=203.0.113.7`: this is the address to add, **if it is your Silo server's own address**. To be sure, send the same request from another network, such as a phone without Wi-Fi: the log must show a different address. If it doesn't, the proxy hides its visitors, and adding the address would let everyone in.
-- `connection=…` with a message about `RELAY_TRUSTED_PROXIES`: the proxy's address is missing from that setting. **Don't** put this address in `RELAY_ALLOWED_IPS`.
+- `client=203.0.113.7` : c'est l'adresse à ajouter, **si c'est bien celle de votre serveur Silo**. Pour en être sûr, envoyez la même requête depuis un autre réseau, comme un téléphone sans Wi-Fi : le journal doit montrer une autre adresse. Sinon, le proxy cache ses visiteurs, et ajouter l'adresse laisserait entrer tout le monde.
+- `connection=…` avec un message sur `RELAY_TRUSTED_PROXIES` : l'adresse du proxy manque dans ce réglage. **Ne mettez pas** cette adresse dans `RELAY_ALLOWED_IPS`.
 
-After changing `.env`, run `docker compose up -d` again. To open the relay to everyone, set `RELAY_ALLOWED_IPS=*`.
+Après avoir modifié `.env`, relancez `docker compose up -d`. Pour ouvrir le service à tous, mettez `RELAY_ALLOWED_IPS=*`.
 
-Each address can start 5 logins per minute, and all addresses together 60.
+Chaque adresse peut commencer 5 connexions par minute, et toutes les adresses réunies 60.
 
-## Settings
+## Réglages
 
-| Setting | Required | Meaning |
+| Réglage | Obligatoire | Rôle |
 |---|---|---|
-| `BETASERIES_CLIENT_ID` | yes | The app's key |
-| `BETASERIES_CLIENT_SECRET` | yes, or the next one | The app's secret |
-| `BETASERIES_CLIENT_SECRET_FILE` | | A file that holds the secret, such as a Docker secret. Keep it outside this repository |
-| `RELAY_ALLOWED_IPS` | yes | Who may use the relay, or `*` |
-| `RELAY_TRUSTED_PROXIES` | behind a proxy | Addresses of your HTTPS proxies |
-| `RELAY_HOST_IP` | | The address of this machine where Docker opens port 8020, `127.0.0.1` by default |
-| `RELAY_ADDR` | | Where the relay listens inside its container, `:8020` by default |
+| `BETASERIES_CLIENT_ID` | oui | La clé de l'application |
+| `BETASERIES_CLIENT_SECRET` | oui, ou le suivant | La clé secrète de l'application |
+| `BETASERIES_CLIENT_SECRET_FILE` | | Un fichier qui contient la clé secrète, comme un secret Docker. Gardez-le hors de ce dépôt |
+| `RELAY_ALLOWED_IPS` | oui | Qui peut utiliser le service, ou `*` |
+| `RELAY_TRUSTED_PROXIES` | derrière un proxy | Les adresses de vos proxys HTTPS |
+| `RELAY_HOST_IP` | | L'adresse de cette machine où Docker ouvre le port 8020, `127.0.0.1` par défaut |
+| `RELAY_ADDR` | | Où le service écoute dans son conteneur, `:8020` par défaut |

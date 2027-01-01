@@ -64,8 +64,8 @@ func containsWord(text string, words ...string) bool {
 	return false
 }
 
-// Silo has no translations for plugin texts, so each one holds both languages.
-func TestTextsAreInFrenchAndEnglish(t *testing.T) {
+// The plugin is in French only, like the site it is for.
+func TestTextsAreInFrench(t *testing.T) {
 	m, err := manifest.Load(manifestJSON)
 	if err != nil {
 		t.Fatal(err)
@@ -79,11 +79,8 @@ func TestTextsAreInFrenchAndEnglish(t *testing.T) {
 		texts[setting.GetKey()] = setting.GetDescription()
 	}
 	for name, text := range texts {
-		if !containsWord(text, "vous", "votre", "ouvrez", "collez", "laissez") {
-			t.Errorf("%s has no French text: %q", name, text)
-		}
-		if !containsWord(text, "the", "you", "your") {
-			t.Errorf("%s has no English text: %q", name, text)
+		if !containsWord(text, "vous", "votre") || containsWord(text, "the", "you", "your") {
+			t.Errorf("%s is not in French: %q", name, text)
 		}
 	}
 	// BetaSeries asks apps that use its API to credit it with a link.

@@ -20,8 +20,8 @@ const (
 )
 
 var (
-	errBeforeConnection     = reject("Vu avant la connexion à BetaSeries, et l'envoi de l'ancien historique est désactivé / Watched before BetaSeries was connected, and sending old history is off")
-	errUnsupportedOperation = reject("BetaSeries ne prend pas en charge ce changement / BetaSeries does not support this change")
+	errBeforeConnection     = reject("Vu avant la connexion à BetaSeries, et l'envoi de l'ancien historique est désactivé")
+	errUnsupportedOperation = reject("BetaSeries ne prend pas en charge ce changement")
 )
 
 // maxOutages is how many calls in a row may fail to reach BetaSeries before the
@@ -125,7 +125,7 @@ func (s *Server) applyEvent(ctx context.Context, current *batch, event *pluginv1
 		return newResult(event, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_NO_CHANGE, nil), nil
 	}
 	if current.paused == nil && !s.now().Before(current.deadline) {
-		current.paused = temporaryFault("BetaSeries répond lentement, la suite sera envoyée plus tard / BetaSeries is slow, the rest will be sent later")
+		current.paused = temporaryFault("BetaSeries répond lentement, la suite sera envoyée plus tard")
 	}
 	if current.paused != nil {
 		return retryResult(event, current.paused), nil
@@ -148,7 +148,7 @@ func outcome(event *pluginv1.WatchSyncEvent, changed bool, err error) *pluginv1.
 	case errors.As(err, &refused):
 		return rejectedResult(event, refused)
 	case asFailure(err).kind == failureNotFound:
-		return rejectedResult(event, reject("BetaSeries ne connaît pas ce titre / BetaSeries does not know this title"))
+		return rejectedResult(event, reject("BetaSeries ne connaît pas ce titre"))
 	default:
 		return retryResult(event, faultOf(err))
 	}

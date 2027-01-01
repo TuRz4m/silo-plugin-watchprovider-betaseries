@@ -74,7 +74,7 @@ func (c *relayClient) checkLogin(ctx context.Context, deviceCode string) (loginS
 func (c *relayClient) post(ctx context.Context, path string, in, out any) *pluginv1.WatchSyncFault {
 	body, err := json.Marshal(in)
 	if err != nil {
-		return invalidRequest(errors.New("Connexion invalide / Invalid login"))
+		return invalidRequest(errors.New("Connexion invalide"))
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
 	if err != nil {
@@ -109,7 +109,7 @@ func relayFault(response *http.Response, body []byte) *pluginv1.WatchSyncFault {
 	switch answer.Error {
 	case "private":
 		return newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_PERMISSION_DENIED,
-			"Le service de connexion est privé et n'accepte pas ce serveur Silo / The login service is private and does not accept this Silo server")
+			"Le service de connexion est privé et n'accepte pas ce serveur Silo")
 	case "rate_limited":
 		return rateLimitedFault(parseRetryAfter(response.Header.Get("Retry-After"), time.Now()))
 	default:
@@ -118,7 +118,7 @@ func relayFault(response *http.Response, body []byte) *pluginv1.WatchSyncFault {
 }
 
 func relayUnavailable() *pluginv1.WatchSyncFault {
-	return temporaryFault("Le service de connexion à BetaSeries ne répond pas, réessayez plus tard / The BetaSeries login service is not responding, try again later")
+	return temporaryFault("Le service de connexion à BetaSeries ne répond pas, réessayez plus tard")
 }
 
 // isBetaSeriesPage protects the member, who types a login code on this page.

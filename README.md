@@ -1,56 +1,75 @@
-# BetaSeries for Silo
+# BetaSeries pour Silo
 
-[Français](README.fr.md) · **English**
+Une extension [Silo](https://github.com/Silo-Server/silo-server) qui synchronise chaque profil avec son compte [BetaSeries](https://www.betaseries.com).
 
-A [Silo](https://github.com/Silo-Server/silo-server) plugin that marks the movies and episodes you watch as watched on [BetaSeries](https://www.betaseries.com). It uses the webhook BetaSeries offers for Plex; you don't need a Plex server.
+> **Version 0.3.0, en test.** La connexion passe par un petit service qui, pour l'instant, n'accepte que le serveur Silo de l'auteur. La version publique reste la [0.2.0](https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries/tree/v0.2.0), qui utilise le webhook Plex de BetaSeries.
 
-It sends:
+## Ce qui est synchronisé
 
-- movies and episodes you finish in Silo
-- movies and episodes you mark as watched by hand
+| | Silo → BetaSeries | BetaSeries → Silo |
+|---|---|---|
+| Films et épisodes vus, avec leur date | oui | oui |
+| Liste à voir | pas encore | oui |
+| Favoris et notes | pas encore | pas encore |
 
-Only watches made after you connect are sent. Nothing is imported from BetaSeries, and unmarking an item in Silo does not unmark it there.
+La synchronisation a lieu toutes les heures. Un film ou un épisode terminé dans Silo est envoyé aussitôt.
 
-## Install
+À savoir :
 
-You need admin access to Silo, on Linux (x86-64 or ARM64), in Docker or not.
+- **Liste à voir :** elle reçoit vos films « à voir » et toutes les séries de votre compte, sauf celles archivées. Retirer un titre sur BetaSeries ne le retire pas encore de Silo.
+- **Visionnages sans date :** Silo ne peut pas les importer.
+- **Marquer comme non vu :** Silo ne le transmet pas, rien ne change donc sur BetaSeries.
+- **Position de lecture :** BetaSeries ne l'enregistre pas. Le réglage **Importer la progression en pause** de Silo n'a donc aucun effet.
 
-1. Go to **Admin → Integrations → Plugins**, open the **Catalog** tab, and under **Repositories** add:
+## Installer
+
+Il faut un accès administrateur à Silo, sous Linux (x86-64 ou ARM64), avec ou sans Docker.
+
+1. Dans l'administration de Silo, allez dans **Intégrations → Extensions**, ouvrez l'onglet **Catalogue** et ajoutez ce dépôt sous **Dépôts** :
 
    ```
-   https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries/releases/latest/download/catalog.json
+   https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries/releases/download/beta-channel/catalog.json
    ```
 
-2. Install **BetaSeries** from the same tab. Silo shows it as unsigned, which is normal for a third-party plugin.
+2. Installez **BetaSeries (beta)** depuis le même onglet. Silo l'affiche comme non signée, ce qui est normal pour une extension tierce.
 
-Repeat on each Silo server. New versions arrive through the same catalog.
+Les nouvelles versions de test arrivent par le même catalogue. La version de test s'installe à côté de la version publique : ne connectez pas un même profil aux deux, ses visionnages seraient envoyés deux fois.
 
-## Connect a profile
+## Connecter un profil
 
-1. Open [the Plex page of your BetaSeries account](https://www.betaseries.com/compte/plex). It shows the webhook URL and the Plex username.
-2. In Silo, open **Watch Providers** in your profile settings and connect **BetaSeries**:
-   - **Plex username**: exactly the one on the BetaSeries page. Leave it empty if it is empty there.
-   - **API key**: paste the whole webhook URL (`https://www.betaseries.com/plex/webhook?token=…`). Silo names this box, and a plugin cannot rename it.
-3. Finish an episode, then check that BetaSeries marks it as watched.
+1. Ouvrez **Fournisseurs de suivi** dans les paramètres de votre profil et connectez **BetaSeries**. Un code s'affiche.
+2. Ouvrez [betaseries.com/device](https://www.betaseries.com/device), connectez-vous à votre compte et saisissez le code.
+3. Revenez dans Silo et confirmez.
 
-Don't skip the last step. BetaSeries gives the same answer whether it accepts a watch or ignores it, so Silo shows "sent" even with a wrong URL or username.
+L'historique déjà présent dans Silo est envoyé à la première synchronisation. Pour l'éviter, désactivez **Envoyer l'ancien historique** juste après la connexion. Vous pouvez aussi désactiver **Importer l'historique de visionnage** ou **Synchroniser la liste à voir**.
 
-The webhook URL gives access to your account, so treat it like a password. Silo stores it encrypted, and the plugin never logs it.
+Silo chiffre l'accès à votre compte, et l'extension ne l'écrit jamais dans les journaux.
 
-## If a watch is missing
+## Demander les titres qui manquent
 
-- **Nothing arrives:** compare the webhook URL and the Plex username with [the BetaSeries page](https://www.betaseries.com/compte/plex), then disconnect and connect again.
-- **One episode is missing:** BetaSeries finds episodes by TVDB ID. Check that the episode has one in Silo.
-- **One movie is missing:** the same applies to its IMDb ID.
-- **Older watches are missing:** watches from before you connected are not sent.
+Silo peut créer une demande pour chaque titre de votre liste à voir absent de la bibliothèque. Ajoutez un film « à voir » ou une série sur BetaSeries : la demande apparaît à la synchronisation suivante, avec la mention « via la liste à voir ».
 
-## Develop
+- Les demandes doivent être activées, ainsi que **Demander les titres ajoutés à une liste à voir** dans leurs paramètres. Chaque profil peut refuser avec **Demander les titres ajoutés à ma liste à voir**.
+- Les titres déjà présents à la première synchronisation rejoignent la liste à voir sans être demandés.
+- Les demandes attendent votre accord, sauf si l'approbation automatique est activée.
 
-```sh
-go test ./...
-go build -o plugin .
-```
+## Venir de la version 0.2.0
 
-To release, set `version` in `manifest.json`, commit, and push the matching tag, for example `v0.1.1`. GitHub Actions builds the binaries and publishes the catalog.
+Connectez à nouveau chaque profil avec un code : l'URL du webhook ne sert plus. Les visionnages que la 0.2.0 avait refusés parce qu'ils dataient d'avant la connexion sont alors envoyés, sauf si vous désactivez **Envoyer l'ancien historique**.
 
-Licensed under [MIT](LICENSE). Not affiliated with BetaSeries, Plex, or Silo.
+Un visionnage envoyé par la 0.2.0 peut apparaître deux fois dans l'historique de Silo après l'import, si BetaSeries l'a enregistré à quelques secondes d'écart.
+
+## En cas de problème
+
+- **Synchroniser sans attendre une heure :** un administrateur peut lancer **Synchroniser les fournisseurs de suivi** dans **Tâches planifiées**. Cela synchronise tous les profils.
+- **Il manque un épisode :** BetaSeries le reconnaît à son identifiant TVDB, ou à celui de la série avec le numéro de l'épisode. Vérifiez qu'ils sont présents dans Silo.
+- **Il manque un film :** même chose avec son identifiant IMDb ou TMDB.
+- **Il manque une demande :** le titre doit avoir un identifiant TMDB sur BetaSeries.
+- **« BetaSeries refuse cette connexion » :** déconnectez le profil, puis reconnectez-le.
+- **« Le service de connexion est privé » :** voir l'avertissement en haut de cette page.
+
+## Le service de connexion
+
+BetaSeries exige une clé secrète pour connecter un compte. Elle ne peut pas figurer dans une extension publique : un petit service, dans [relay/](relay/README.md), la garde et ne sert qu'à la connexion. Il n'enregistre rien. Ensuite, l'extension parle directement à BetaSeries.
+
+Données fournies par [BetaSeries](https://www.betaseries.com). Sous licence [MIT](LICENSE). Projet indépendant de BetaSeries et de Silo.

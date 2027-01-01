@@ -118,7 +118,7 @@ func readConnection(authenticated *pluginv1.WatchSyncAuthenticatedContext) (conn
 	connectedAt, err := time.Parse(time.RFC3339Nano, attributes[attributeConnectedAt])
 	conn := connection{token: credentials.GetAccessToken(), clientID: attributes[attributeClientID], connectedAt: connectedAt}
 	if err != nil || !conn.valid() {
-		return connection{}, reconnectFault("Cette connexion date d'une ancienne version : déconnectez puis reconnectez BetaSeries / This connection is from an older version: disconnect BetaSeries, then connect again")
+		return connection{}, reconnectFault("Cette connexion date d'une ancienne version : déconnectez puis reconnectez BetaSeries")
 	}
 	return conn, nil
 }

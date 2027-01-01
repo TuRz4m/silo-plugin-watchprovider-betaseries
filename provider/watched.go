@@ -34,11 +34,11 @@ type rejection struct{ error }
 func reject(message string) rejection { return rejection{errors.New(message)} }
 
 var (
-	errUnknownEpisode   = reject("BetaSeries ne connaît pas cet épisode / BetaSeries does not know this episode")
-	errUnknownMovie     = reject("BetaSeries ne connaît pas ce film / BetaSeries does not know this movie")
-	errMissingEpisodeID = reject("Cet épisode n'a pas d'identifiant TVDB, requis par BetaSeries / This episode has no TVDB ID, which BetaSeries needs")
-	errMissingMovieID   = reject("Ce film n'a ni identifiant IMDb ni identifiant TMDB / This movie has neither an IMDb ID nor a TMDB ID")
-	errUnsupportedMedia = reject("Seuls les films et les épisodes peuvent être marqués comme vus / Only movies and episodes can be marked as watched")
+	errUnknownEpisode   = reject("BetaSeries ne connaît pas cet épisode")
+	errUnknownMovie     = reject("BetaSeries ne connaît pas ce film")
+	errMissingEpisodeID = reject("Cet épisode n'a pas d'identifiant TVDB, requis par BetaSeries")
+	errMissingMovieID   = reject("Ce film n'a ni identifiant IMDb ni identifiant TMDB")
+	errUnsupportedMedia = reject("Seuls les films et les épisodes peuvent être marqués comme vus")
 )
 
 func mustLoadZone(name string) *time.Location {

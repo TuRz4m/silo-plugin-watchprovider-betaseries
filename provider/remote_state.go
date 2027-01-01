@@ -24,7 +24,7 @@ const (
 	defaultPageSize = 50
 )
 
-var errPageToken = errors.New("Suite de liste inconnue / Unknown page token")
+var errPageToken = errors.New("Suite de liste inconnue")
 
 // checkpoint is the cursor Silo keeps between two syncs: what the account looked
 // like, so that the next sync reads only what changed.
@@ -83,10 +83,10 @@ func (p readPlan) postponed() readPlan {
 func (p readPlan) warnings() []string {
 	var warnings []string
 	if p.Postponed {
-		warnings = append(warnings, "L'historique BetaSeries n'a pas pu être lu en entier, la suite sera importée à la prochaine synchronisation / The BetaSeries history could not be read completely, the next sync will import the rest")
+		warnings = append(warnings, "L'historique BetaSeries n'a pas pu être lu en entier, la suite sera importée à la prochaine synchronisation")
 	}
 	if p.Undated > 0 {
-		warnings = append(warnings, fmt.Sprintf("%[1]d titres vus n'ont pas de date sur BetaSeries et ne peuvent pas être importés / %[1]d watched titles have no date on BetaSeries and cannot be imported", p.Undated))
+		warnings = append(warnings, fmt.Sprintf("%d titres vus n'ont pas de date sur BetaSeries et ne peuvent pas être importés", p.Undated))
 	}
 	return append(warnings, unreadableWarnings(p.Unreadable)...)
 }
@@ -95,7 +95,7 @@ func unreadableWarnings(count int) []string {
 	if count == 0 {
 		return nil
 	}
-	return []string{fmt.Sprintf("BetaSeries n'a pas pu fournir %[1]d élément(s), nouvel essai à la prochaine synchronisation / BetaSeries could not provide %[1]d item(s), the next sync will try again", count)}
+	return []string{fmt.Sprintf("BetaSeries n'a pas pu fournir %d élément(s), nouvel essai à la prochaine synchronisation", count)}
 }
 
 // ListRemoteState gives Silo what the member has on BetaSeries, one kind at a
