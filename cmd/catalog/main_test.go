@@ -79,8 +79,8 @@ func TestBuildCatalog(t *testing.T) {
 		t.Fatalf("manifest = %+v", p.Manifest)
 	}
 	// Silo decodes catalogs with encoding/json, which reads enums as numbers.
-	if method := p.Manifest.Capabilities[0].WatchSync.AuthMethods[0]; method != float64(2) {
-		t.Fatalf("auth method = %v (%T), want the number 2", method, method)
+	if method := p.Manifest.Capabilities[0].WatchSync.AuthMethods[0]; method != float64(3) {
+		t.Fatalf("auth method = %v (%T), want the number 3", method, method)
 	}
 	if p.RepoURL != testRepo || p.ChecksumsURL != release+"/checksums.txt" {
 		t.Fatalf("URLs = %q, %q", p.RepoURL, p.ChecksumsURL)

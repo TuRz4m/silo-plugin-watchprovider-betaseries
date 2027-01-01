@@ -1,15 +1,12 @@
 package main
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
 	"github.com/Silo-Server/silo-plugin-sdk/pkg/pluginsdk/manifest"
-
-	"github.com/TuRz4m/silo-plugin-watchprovider-betaseries/provider"
 )
 
 func loadCapability(t *testing.T) *pluginv1.CapabilityDescriptor {
@@ -24,46 +21,34 @@ func loadCapability(t *testing.T) *pluginv1.CapabilityDescriptor {
 	return m.GetCapabilities()[0]
 }
 
-func TestManifestDeclaresOnlyWhatTheWebhookCanDo(t *testing.T) {
+func TestManifestDeclaresOnlyWhatWorks(t *testing.T) {
 	d := loadCapability(t).GetWatchSyncProvider()
 	if !d.GetExportWatched() || !d.GetScrobblePlayback() {
 		t.Fatal("watched export and playback scrobbling must be on")
 	}
 	if d.GetExportUnwatched() || d.GetImportWatched() || d.GetImportProgress() || d.GetImportRatings() ||
-		d.GetExportRatings() || d.GetImportFavorites() || d.GetImportWatchlist() {
-		t.Fatal("the webhook can only mark items as watched")
-	}
-	if len(d.GetAuthMethods()) != 1 || d.GetAuthMethods()[0] != pluginv1.WatchSyncAuthMethod_WATCH_SYNC_AUTH_METHOD_API_KEY {
-		t.Fatalf("auth methods = %v, want API key only", d.GetAuthMethods())
+		d.GetExportRatings() || d.GetImportFavorites() || d.GetImportWatchlist() || d.GetSyncDropped() {
+		t.Fatal("the manifest promises something the provider does not do")
 	}
 }
 
-const plexPage = "https://www.betaseries.com/compte/plex"
-
-// Silo always shows its own "API key" box below the plugin's form blocks, and
-// its label cannot be changed. The last block must therefore introduce it.
-func TestFormLeadsToTheWebhookURLBox(t *testing.T) {
-	schemas := loadCapability(t).GetConfigSchema()
-	if len(schemas) != 2 {
-		t.Fatalf("got %d form blocks, want 2", len(schemas))
+// Silo accepts one way to log in, and a form only with an API key.
+func TestLoginIsByDeviceCode(t *testing.T) {
+	c := loadCapability(t)
+	methods := c.GetWatchSyncProvider().GetAuthMethods()
+	if len(methods) != 1 || methods[0] != pluginv1.WatchSyncAuthMethod_WATCH_SYNC_AUTH_METHOD_DEVICE_CODE {
+		t.Fatalf("auth methods = %v, want device code only", methods)
 	}
-	first, last := schemas[0], schemas[1]
-	if !strings.Contains(first.GetDescription(), plexPage) {
-		t.Fatalf("the first block does not link to %s", plexPage)
-	}
-	if !strings.Contains(last.GetTitle(), "URL") || !strings.Contains(last.GetDescription(), "API key") {
-		t.Fatalf("the last block does not introduce the API key box: %q %q", last.GetTitle(), last.GetDescription())
-	}
-	// An optional block without fields is shown but never sent to the plugin.
-	if last.GetRequired() || len(last.GetAdminForm().GetFields()) != 0 || last.GetJsonSchema() != `{"type":"object","properties":{}}` {
-		t.Fatal("the last block must only hold text")
+	if len(c.GetConfigSchema()) != 0 {
+		t.Fatal("a device login has no form")
 	}
 }
 
-func TestUsernameIsOptional(t *testing.T) {
-	schema := loadCapability(t).GetConfigSchema()[0]
-	if schema.GetRequired() || schema.GetAdminForm().GetFields()[0].GetRequired() || strings.Contains(schema.GetJsonSchema(), "required") {
-		t.Fatal("the Plex username must be optional")
+func TestOldHistorySwitchIsOnByDefault(t *testing.T) {
+	settings := loadCapability(t).GetWatchSyncProvider().GetConnectionSettings()
+	if len(settings) != 1 || settings[0].GetKey() != "send_old_history" || !settings[0].GetDefaultValue().GetBoolValue() ||
+		settings[0].GetType() != pluginv1.WatchSyncConnectionSettingType_WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN {
+		t.Fatalf("settings = %v", settings)
 	}
 }
 
@@ -87,11 +72,8 @@ func TestTextsAreInFrenchAndEnglish(t *testing.T) {
 		"capability": c.GetDescription(), "summary": p.GetSummary(),
 		"description": p.GetDescriptionMarkdown(), "setup": p.GetSetupMarkdown(),
 	}
-	for _, schema := range c.GetConfigSchema() {
-		texts[schema.GetKey()] = schema.GetDescription()
-		for _, field := range schema.GetAdminForm().GetFields() {
-			texts[field.GetKey()] = field.GetDescription()
-		}
+	for _, setting := range c.GetWatchSyncProvider().GetConnectionSettings() {
+		texts[setting.GetKey()] = setting.GetDescription()
 	}
 	for name, text := range texts {
 		if !containsWord(text, "vous", "votre", "ouvrez", "collez", "laissez") {
@@ -101,27 +83,8 @@ func TestTextsAreInFrenchAndEnglish(t *testing.T) {
 			t.Errorf("%s has no English text: %q", name, text)
 		}
 	}
-	if !strings.Contains(p.GetSetupMarkdown(), plexPage) {
-		t.Errorf("the setup guide does not link to %s", plexPage)
-	}
-}
-
-// Silo flattens form fields to "<schema key>.<field key>". This connects the
-// way Silo does, so a renamed field in manifest.json fails here.
-func TestConnectionFormMatchesTheProvider(t *testing.T) {
-	c := loadCapability(t)
-	values := map[string]string{}
-	for _, schema := range c.GetConfigSchema() {
-		for _, field := range schema.GetAdminForm().GetFields() {
-			values[schema.GetKey()+"."+field.GetKey()] = "PlexUser"
-		}
-	}
-	response, err := provider.NewServer().ExchangeAPIKey(context.Background(), &pluginv1.WatchSyncExchangeAPIKeyRequest{
-		CapabilityId:   c.GetId(),
-		ApiKey:         "https://www.betaseries.com/plex/webhook?token=0123456789abcdef0123456789abcdef",
-		ProviderConfig: &pluginv1.WatchSyncProviderConfig{Values: values},
-	})
-	if err != nil || response.GetFault() != nil {
-		t.Fatalf("connect failed: %v %v", err, response.GetFault())
+	// BetaSeries asks apps that use its API to credit it with a link.
+	if !strings.Contains(p.GetDescriptionMarkdown(), "https://www.betaseries.com") {
+		t.Error("the description does not link to BetaSeries")
 	}
 }

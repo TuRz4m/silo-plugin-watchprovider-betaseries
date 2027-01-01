@@ -1,5 +1,4 @@
-// Command plugin is a Silo watch provider that marks movies and episodes as
-// watched on BetaSeries.
+// Command plugin is a Silo watch provider that syncs profiles with BetaSeries.
 package main
 
 import (
@@ -17,7 +16,7 @@ var manifestJSON []byte
 var version string
 
 func main() {
-	runtime.ServeManifest(manifestJSON, version, runtime.CapabilityServers{
-		WatchSyncProvider: provider.NewServer(),
-	})
+	runtime.ServeManifestWithOptions(manifestJSON, version,
+		runtime.CapabilityServers{WatchSyncProvider: provider.NewServer()},
+		runtime.WithWatchSyncDeviceAuthorization(provider.NewDeviceAuthorization()))
 }

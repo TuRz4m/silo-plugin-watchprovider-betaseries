@@ -1,8 +1,11 @@
 package provider
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -11,26 +14,59 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+const (
+	testToken    = "member-token-0123456789"
+	testClientID = "public-app-key"
+)
+
 var connectedAt = time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
 
 type receivedRequest struct {
-	method, path, token, contentType, userAgent, payload string
+	route  string // "GET /episodes/display"
+	values url.Values
+	header http.Header
 }
 
-// fakeBetaSeries answers each request with the next status (the last one
-// repeats) and records what it received.
+type answer struct {
+	status int
+	body   string
+}
+
+func apiError(code string) *answer {
+	return &answer{http.StatusBadRequest, `{"errors":[{"code":` + code + `,"text":"` + testToken + `"}]}`}
+}
+
+// fakeTitle is an episode or a movie as the member's account has it.
+type fakeTitle struct {
+	id      int
+	watched bool
+	date    string // as received
+}
+
+// fakeBetaSeries behaves like the BetaSeries API for the calls the plugin
+// makes, and keeps what it was told.
 type fakeBetaSeries struct {
 	*httptest.Server
 	mu       sync.Mutex
-	statuses []int
-	headers  http.Header
-	onHit    func()
-	requests []receivedRequest
+	episodes map[string]*fakeTitle // by TVDB ID
+	numbered map[string]string     // "show TVDB ID/season/episode" to episode TVDB ID
+	movies   map[string]*fakeTitle // by "imdb_id=tt1" or "tmdb_id=1"
+	// intercept can answer in place of the API. n counts the calls to a route.
+	intercept func(route string, values url.Values, n int) *answer
+	header    http.Header
+	requests  []receivedRequest
 }
 
-func newFakeBetaSeries(t *testing.T, statuses ...int) *fakeBetaSeries {
+func newFakeBetaSeries(t *testing.T) *fakeBetaSeries {
 	t.Helper()
-	fake := &fakeBetaSeries{statuses: statuses, headers: http.Header{}}
+	heartless := &fakeTitle{id: 501}
+	doomsday := &fakeTitle{id: 901}
+	fake := &fakeBetaSeries{
+		episodes: map[string]*fakeTitle{"10414192": heartless, "2": {id: 502}, "3": {id: 503}, "4": {id: 504}, "5": {id: 505}},
+		numbered: map[string]string{"72108/21/8": "10414192"},
+		movies:   map[string]*fakeTitle{"imdb_id=tt21357150": doomsday, "tmdb_id=1003596": doomsday},
+		header:   http.Header{},
+	}
 	fake.Server = httptest.NewServer(http.HandlerFunc(fake.handle))
 	t.Cleanup(fake.Close)
 	return fake
@@ -39,32 +75,121 @@ func newFakeBetaSeries(t *testing.T, statuses ...int) *fakeBetaSeries {
 func (f *fakeBetaSeries) handle(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	status := http.StatusOK
-	if len(f.statuses) > 0 {
-		status = f.statuses[min(len(f.requests), len(f.statuses)-1)]
+	_ = r.ParseForm()
+	route := r.Method + " " + r.URL.Path
+	f.requests = append(f.requests, receivedRequest{route: route, values: r.Form, header: r.Header.Clone()})
+	reply := (*answer)(nil)
+	if f.intercept != nil {
+		reply = f.intercept(route, r.Form, f.count(route))
 	}
-	f.requests = append(f.requests, receivedRequest{
-		method: r.Method, path: r.URL.Path, token: r.URL.Query().Get("token"),
-		contentType: r.Header.Get("Content-Type"), userAgent: r.UserAgent(), payload: r.FormValue("payload"),
-	})
-	if f.onHit != nil {
-		f.onHit()
+	if reply == nil {
+		reply = f.answer(route, r.Form)
 	}
-	for name, values := range f.headers {
+	for name, values := range f.header {
 		w.Header()[name] = values
 	}
-	w.WriteHeader(status)
+	w.WriteHeader(reply.status)
+	_, _ = w.Write([]byte(reply.body))
 }
 
-func (f *fakeBetaSeries) received() []receivedRequest {
+func (f *fakeBetaSeries) answer(route string, values url.Values) *answer {
+	switch route {
+	case "GET /members/infos":
+		return success("member", map[string]any{"id": 4242, "login": "Someone"})
+	case "GET /episodes/display":
+		return f.displayEpisodes(strings.Split(values.Get("thetvdb_id"), ","))
+	case "GET /shows/episodes":
+		key := values.Get("thetvdb_id") + "/" + values.Get("season") + "/" + values.Get("episode")
+		return f.displayEpisodes([]string{f.numbered[key]})
+	case "POST /episodes/watched":
+		return mark(f.episodes, values, "episode")
+	case "GET /movies/movie":
+		for name := range values {
+			if movie := f.movies[name+"="+values.Get(name)]; movie != nil {
+				return success("movie", map[string]any{"id": movie.id, "user": map[string]any{"status": status(movie)}})
+			}
+		}
+		return apiError("4001")
+	case "POST /movies/movie":
+		return mark(f.movies, values, "movie")
+	case "POST /shows/show":
+		return success("show", map[string]any{"id": 77})
+	default:
+		return &answer{http.StatusNotImplemented, "unexpected route " + route}
+	}
+}
+
+func (f *fakeBetaSeries) displayEpisodes(tvdbIDs []string) *answer {
+	found := []map[string]any{}
+	for _, tvdbID := range tvdbIDs {
+		if episode := f.episodes[tvdbID]; episode != nil {
+			found = append(found, map[string]any{
+				"id": episode.id, "thetvdb_id": json.RawMessage(tvdbID), "season": 21, "episode": 8,
+				"show": map[string]any{"id": 77}, "user": map[string]any{"seen": episode.watched},
+			})
+		}
+	}
+	if len(found) == 0 {
+		return apiError("4001")
+	}
+	return success("episodes", found)
+}
+
+func mark(titles map[string]*fakeTitle, values url.Values, name string) *answer {
+	for _, title := range titles {
+		if values.Get("id") == jsonText(title.id) {
+			title.watched, title.date = true, values.Get("date")
+			return success(name, map[string]any{"id": title.id})
+		}
+	}
+	return apiError("4001")
+}
+
+func status(movie *fakeTitle) any {
+	if movie.watched {
+		return 1
+	}
+	return nil
+}
+
+func success(name string, value any) *answer {
+	return &answer{http.StatusOK, jsonText(map[string]any{name: value, "errors": []any{}})}
+}
+
+func jsonText(value any) string {
+	data, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	return string(data)
+}
+
+func (f *fakeBetaSeries) count(route string) int {
+	n := 0
+	for _, request := range f.requests {
+		if request.route == route {
+			n++
+		}
+	}
+	return n
+}
+
+// received returns the requests to a route, or all of them without one.
+func (f *fakeBetaSeries) received(route string) []receivedRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]receivedRequest(nil), f.requests...)
+	var found []receivedRequest
+	for _, request := range f.requests {
+		if route == "" || request.route == route {
+			found = append(found, request)
+		}
+	}
+	return found
 }
 
-func newTestServer(endpoint string) *Server {
+func newTestServer(apiURL string) *Server {
 	server := NewServer()
-	server.client.endpoint = endpoint + webhookPath
+	server.api.baseURL = apiURL
 	server.now = func() time.Time { return connectedAt }
 	return server
 }
@@ -75,18 +200,41 @@ func authContext() *pluginv1.WatchSyncAuthenticatedContext {
 		Credentials: &pluginv1.WatchSyncCredentials{
 			AccessToken: testToken,
 			SecretAttributes: map[string]string{
-				attributeConnectedAt:  connectedAt.Format(time.RFC3339Nano),
-				attributePlexUsername: "PlexUser",
+				attributeConnectedAt: connectedAt.Format(time.RFC3339Nano),
+				attributeClientID:    testClientID,
 			},
 		},
 	}
 }
 
-func watchedEvent(id string) *pluginv1.WatchSyncEvent {
+func episodeMedia(tvdbID string) *pluginv1.WatchSyncMedia {
+	return &pluginv1.WatchSyncMedia{
+		MediaType:         pluginv1.WatchSyncMediaType_WATCH_SYNC_MEDIA_TYPE_EPISODE,
+		ExternalIds:       map[string]string{"tvdb": tvdbID},
+		SeriesExternalIds: map[string]string{"tvdb": "72108"},
+		SeasonNumber:      21,
+		EpisodeNumber:     8,
+	}
+}
+
+func movieMedia() *pluginv1.WatchSyncMedia {
+	return &pluginv1.WatchSyncMedia{
+		MediaType:   pluginv1.WatchSyncMediaType_WATCH_SYNC_MEDIA_TYPE_MOVIE,
+		ExternalIds: map[string]string{"imdb": "tt21357150", "tmdb": "1003596"},
+	}
+}
+
+func watchedEvent(id, tvdbID string) *pluginv1.WatchSyncEvent {
 	return &pluginv1.WatchSyncEvent{
 		EventId:    id,
 		Operation:  pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_MARK_WATCHED,
 		OccurredAt: timestamppb.New(connectedAt.Add(time.Minute)),
-		Media:      episodeMedia(),
+		Media:      episodeMedia(tvdbID),
 	}
+}
+
+func movieEvent(id string) *pluginv1.WatchSyncEvent {
+	event := watchedEvent(id, "")
+	event.Media = movieMedia()
+	return event
 }
