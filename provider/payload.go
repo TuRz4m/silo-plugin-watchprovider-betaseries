@@ -14,10 +14,13 @@ var (
 	numericIDPattern = regexp.MustCompile(`^[1-9][0-9]*$`)
 	imdbIDPattern    = regexp.MustCompile(`^tt[0-9]+$`)
 
-	errMissingTVDB      = errors.New("BetaSeries needs a TVDB episode ID, and this episode has none")
-	errMissingIMDb      = errors.New("BetaSeries needs an IMDb ID, and this movie has none")
-	errUnsupportedMedia = errors.New("BetaSeries accepts only movies and episodes")
+	errMissingTVDB      = errors.New("Cet épisode n'a pas d'identifiant TVDB, requis par BetaSeries / This episode has no TVDB ID, which BetaSeries needs")
+	errMissingIMDb      = errors.New("Ce film n'a pas d'identifiant IMDb, requis par BetaSeries / This movie has no IMDb ID, which BetaSeries needs")
+	errUnsupportedMedia = errors.New("BetaSeries accepte seulement les films et les épisodes / BetaSeries accepts only movies and episodes")
 )
+
+// defaultUsername is sent when no Plex username is set.
+const defaultUsername = "Silo"
 
 // plexPayload is the part of a Plex "media.scrobble" webhook that BetaSeries
 // reads. The server, player, and rating keys are placeholders.
@@ -73,11 +76,14 @@ type plexGUID struct {
 }
 
 // buildPayload returns the Plex webhook JSON that marks media as watched for
-// the given Plex username. Its errors are safe to show to the user.
+// the given Plex username, which may be empty. Its errors are safe to show to the user.
 func buildPayload(media *pluginv1.WatchSyncMedia, username string) ([]byte, error) {
 	metadata, err := buildMetadata(media)
 	if err != nil {
 		return nil, err
+	}
+	if username == "" {
+		username = defaultUsername
 	}
 	payload := plexPayload{
 		Event:    "media.scrobble",

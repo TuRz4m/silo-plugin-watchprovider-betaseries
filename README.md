@@ -1,5 +1,7 @@
 # BetaSeries for Silo
 
+[Français](README.fr.md) · **English**
+
 A [Silo](https://github.com/Silo-Server/silo-server) plugin that marks the movies and episodes you watch as watched on [BetaSeries](https://www.betaseries.com). It uses the webhook BetaSeries offers for Plex; you don't need a Plex server.
 
 It sends:
@@ -25,10 +27,10 @@ Repeat on each Silo server. New versions arrive through the same catalog.
 
 ## Connect a profile
 
-1. Open [your BetaSeries preferences](https://www.betaseries.com/membre/moi/prefs) and find the **Plex** section.
+1. Open [the Plex page of your BetaSeries account](https://www.betaseries.com/compte/plex). It shows the webhook URL and the Plex username.
 2. In Silo, open **Watch Providers** in your profile settings and connect **BetaSeries**:
-   - **API key**: ignore the hint about an API key and paste the whole webhook URL (`https://www.betaseries.com/plex/webhook?token=…`).
-   - **Plex username**: the username selected in BetaSeries, typed exactly the same.
+   - **Plex username**: exactly the one on the BetaSeries page. Leave it empty if it is empty there.
+   - **API key**: paste the whole webhook URL (`https://www.betaseries.com/plex/webhook?token=…`). Silo names this box, and a plugin cannot rename it.
 3. Finish an episode, then check that BetaSeries marks it as watched.
 
 Don't skip the last step. BetaSeries gives the same answer whether it accepts a watch or ignores it, so Silo shows "sent" even with a wrong URL or username.
@@ -37,7 +39,7 @@ The webhook URL gives access to your account, so treat it like a password. Silo 
 
 ## If a watch is missing
 
-- **Nothing arrives:** compare the webhook URL and the Plex username with your BetaSeries preferences, then disconnect and connect again.
+- **Nothing arrives:** compare the webhook URL and the Plex username with [the BetaSeries page](https://www.betaseries.com/compte/plex), then disconnect and connect again.
 - **One episode is missing:** BetaSeries finds episodes by TVDB ID. Check that the episode has one in Silo.
 - **One movie is missing:** the same applies to its IMDb ID.
 - **Older watches are missing:** watches from before you connected are not sent.

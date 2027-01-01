@@ -41,13 +41,37 @@ func TestExchangeAPIKeyStoresTokenUsernameAndConnectionTime(t *testing.T) {
 	}
 }
 
+func TestConnectionWithoutUsernameWorks(t *testing.T) {
+	for name, request := range map[string]*pluginv1.WatchSyncExchangeAPIKeyRequest{
+		"empty field": exchangeRequest(testToken, " "),
+		"no config":   {CapabilityId: capabilityID, ApiKey: testToken},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := newFakeBetaSeries(t)
+			server := newTestServer(fake.URL)
+			connected, err := server.ExchangeAPIKey(context.Background(), request)
+			if err != nil || connected.GetFault() != nil {
+				t.Fatalf("connect failed: %v %v", err, connected.GetFault())
+			}
+			if _, stored := connected.GetCredentials().GetSecretAttributes()[attributePlexUsername]; stored {
+				t.Fatal("an empty username was stored")
+			}
+			response, err := server.ApplyEvents(context.Background(), &pluginv1.WatchSyncApplyEventsRequest{
+				Context: &pluginv1.WatchSyncAuthenticatedContext{CapabilityId: capabilityID, Credentials: connected.GetCredentials()},
+				Events:  []*pluginv1.WatchSyncEvent{watchedEvent("1")},
+			})
+			if err != nil || response.GetFault() != nil || len(fake.received()) != 1 {
+				t.Fatalf("watch was not sent: %v %v", err, response.GetFault())
+			}
+		})
+	}
+}
+
 func TestExchangeAPIKeyRefusesBadInput(t *testing.T) {
 	cases := map[string]*pluginv1.WatchSyncExchangeAPIKeyRequest{
 		"wrong URL":         exchangeRequest("https://example.com/?token="+testToken, "PlexUser"),
-		"missing username":  exchangeRequest(testToken, ""),
 		"token as username": exchangeRequest(testToken, testToken),
 		"token in username": exchangeRequest(testToken, "me "+testToken),
-		"no config":         {CapabilityId: capabilityID, ApiKey: testToken},
 		"other capability":  {CapabilityId: "trakt", ApiKey: testToken},
 	}
 	for name, request := range cases {
@@ -92,7 +116,6 @@ func TestRefreshAndAccountKeepTheSameIdentity(t *testing.T) {
 func TestIncompleteCredentialsAskToReconnect(t *testing.T) {
 	for name, change := range map[string]func(*pluginv1.WatchSyncCredentials){
 		"no token":           func(c *pluginv1.WatchSyncCredentials) { c.AccessToken = "" },
-		"no username":        func(c *pluginv1.WatchSyncCredentials) { delete(c.SecretAttributes, attributePlexUsername) },
 		"no connection time": func(c *pluginv1.WatchSyncCredentials) { c.SecretAttributes[attributeConnectedAt] = "x" },
 	} {
 		t.Run(name, func(t *testing.T) {

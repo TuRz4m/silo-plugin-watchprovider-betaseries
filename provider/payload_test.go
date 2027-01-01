@@ -98,6 +98,17 @@ func TestBuildPayloadKeepsAccentsAndSymbolsReadable(t *testing.T) {
 	}
 }
 
+// Without a username set on BetaSeries, any name is accepted.
+func TestBuildPayloadUsesSiloWithoutUsername(t *testing.T) {
+	got, err := buildPayload(episodeMedia(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), `"Account":{"id":1,"thumb":"","title":"Silo"}`) {
+		t.Fatalf("unexpected account: %s", got)
+	}
+}
+
 func TestBuildPayloadMovieWithoutTMDBSendsOnlyIMDb(t *testing.T) {
 	media := movieMedia()
 	delete(media.ExternalIds, "tmdb")

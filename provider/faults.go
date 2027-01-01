@@ -22,14 +22,14 @@ func temporaryFault(message string) *pluginv1.WatchSyncFault {
 }
 
 func rateLimitedFault(delay time.Duration) *pluginv1.WatchSyncFault {
-	fault := newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_RATE_LIMITED, "BetaSeries asked to slow down")
+	fault := newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_RATE_LIMITED, "BetaSeries demande de ralentir / BetaSeries asked to slow down")
 	fault.RetryAfter = durationpb.New(delay)
 	return fault
 }
 
 func checkCapability(id string) *pluginv1.WatchSyncFault {
 	if id != capabilityID {
-		return newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_INVALID_REQUEST, "Unknown watch provider")
+		return newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_INVALID_REQUEST, "Service inconnu / Unknown watch provider")
 	}
 	return nil
 }

@@ -61,11 +61,11 @@ func TestApplyEventsDecidesWhatToSend(t *testing.T) {
 		{"playback pause", operation(pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SCROBBLE_PAUSE, false), noChange, 0, ""},
 		{"marked watched after connecting", watchedEvent("1"), applied, 1, ""},
 		{"marked watched at the moment of connecting", event(func(e *pluginv1.WatchSyncEvent) { e.OccurredAt = timestamppb.New(connectedAt) }), applied, 1, ""},
-		{"watched before connecting", event(func(e *pluginv1.WatchSyncEvent) { e.OccurredAt = timestamppb.New(connectedAt.Add(-time.Second)) }), rejected, 0, "before"},
+		{"watched before connecting", event(func(e *pluginv1.WatchSyncEvent) { e.OccurredAt = timestamppb.New(connectedAt.Add(-time.Second)) }), rejected, 0, "before BetaSeries was connected"},
 		{"watched without a date", event(func(e *pluginv1.WatchSyncEvent) { e.OccurredAt = nil }), rejected, 0, "before"},
 		{"movie", event(func(e *pluginv1.WatchSyncEvent) { e.Media = movieMedia() }), applied, 1, ""},
 		{"episode without TVDB ID", event(func(e *pluginv1.WatchSyncEvent) { e.Media.ExternalIds = nil }), rejected, 0, "TVDB"},
-		{"unsupported operation", operation(pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_MARK_UNWATCHED, false), rejected, 0, "support"},
+		{"unsupported operation", operation(pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_MARK_UNWATCHED, false), rejected, 0, "ne prend pas en charge"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

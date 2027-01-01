@@ -24,7 +24,7 @@ const (
 	attributePlexUsername = "plex_username"
 )
 
-var errIncompleteConnection = errors.New("The BetaSeries connection is incomplete. Disconnect it and connect again")
+var errIncompleteConnection = errors.New("Connexion BetaSeries incomplète : déconnectez puis reconnectez / Incomplete BetaSeries connection: disconnect and connect again")
 
 // Server implements watch_sync_provider.v1. It keeps no state: Silo passes the
 // credentials with every call.
@@ -105,13 +105,16 @@ func readConnection(authenticated *pluginv1.WatchSyncAuthenticatedContext) (conn
 }
 
 func credentialResponse(conn connection) *pluginv1.WatchSyncCredentialResponse {
+	attributes := map[string]string{
+		attributeConnectedAt: conn.connectedAt.UTC().Format(time.RFC3339Nano),
+	}
+	if conn.username != "" {
+		attributes[attributePlexUsername] = conn.username
+	}
 	return &pluginv1.WatchSyncCredentialResponse{
 		Credentials: &pluginv1.WatchSyncCredentials{
-			AccessToken: conn.token,
-			SecretAttributes: map[string]string{
-				attributeConnectedAt:  conn.connectedAt.UTC().Format(time.RFC3339Nano),
-				attributePlexUsername: conn.username,
-			},
+			AccessToken:      conn.token,
+			SecretAttributes: attributes,
 		},
 		Account: conn.account(),
 	}

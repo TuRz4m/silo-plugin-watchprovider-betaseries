@@ -62,8 +62,10 @@ func TestParseUsername(t *testing.T) {
 	if got, err := parseUsername("  Zoé 42 "); err != nil || got != "Zoé 42" {
 		t.Fatalf("parseUsername = %q, %v; want the trimmed name", got, err)
 	}
+	if got, err := parseUsername("  "); err != nil || got != "" {
+		t.Fatalf("parseUsername = %q, %v; want an empty name to be allowed", got, err)
+	}
 	for name, input := range map[string]string{
-		"empty":              "  ",
 		"control character":  "a\nb",
 		"webhook URL":        "https://www.betaseries.com/plex/webhook?token=" + testToken,
 		"URL without scheme": "www.betaseries.com/plex/webhook?token=" + testToken,

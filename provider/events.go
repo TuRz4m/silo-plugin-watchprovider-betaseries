@@ -13,8 +13,8 @@ import (
 const batchBudget = 90 * time.Second
 
 var (
-	errBeforeConnection     = errors.New("Watched before BetaSeries was connected, so it was not sent")
-	errUnsupportedOperation = errors.New("BetaSeries does not support this change through its webhook")
+	errBeforeConnection     = errors.New("Vu avant la connexion à BetaSeries, donc non envoyé / Watched before BetaSeries was connected, so not sent")
+	errUnsupportedOperation = errors.New("BetaSeries ne prend pas en charge ce changement / BetaSeries does not support this change")
 )
 
 // maxOutages is how many requests in a row may fail to reach BetaSeries before
@@ -83,7 +83,7 @@ func (s *Server) applyEvent(ctx context.Context, current *batch, event *pluginv1
 		return rejectedResult(event, err), nil
 	}
 	if current.paused == nil && !s.now().Before(current.deadline) {
-		current.paused = temporaryFault("BetaSeries is slow to answer; the rest will be sent later")
+		current.paused = temporaryFault("BetaSeries répond lentement, la suite sera envoyée plus tard / BetaSeries is slow, the rest will be sent later")
 	}
 	if current.paused != nil {
 		return retryResult(event, current.paused), nil
@@ -101,21 +101,21 @@ func (b *batch) record(event *pluginv1.WatchSyncEvent, sent delivery) (*pluginv1
 	case outcomeSent:
 		return newResult(event, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_APPLIED, nil), nil
 	case outcomeRejected:
-		return rejectedResult(event, errors.New("BetaSeries refused this item")), nil
+		return rejectedResult(event, errors.New("BetaSeries a refusé cet élément / BetaSeries refused this item")), nil
 	case outcomeUnauthorized:
 		return nil, newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_INVALID_CREDENTIAL,
-			"BetaSeries refused the webhook token. Connect again with the current URL")
+			"BetaSeries refuse l'URL du webhook : reconnectez avec l'URL actuelle / BetaSeries refused the webhook URL: connect again with the current one")
 	case outcomeRateLimited:
 		b.paused = rateLimitedFault(sent.retryAfter)
 		return retryResult(event, b.paused), nil
 	case outcomeUnavailable:
-		fault := temporaryFault("BetaSeries cannot be reached")
+		fault := temporaryFault("BetaSeries est injoignable / BetaSeries cannot be reached")
 		if b.outages++; b.outages >= maxOutages {
 			b.paused = fault
 		}
 		return retryResult(event, fault), nil
 	default:
-		return retryResult(event, temporaryFault("BetaSeries could not process this item")), nil
+		return retryResult(event, temporaryFault("BetaSeries n'a pas pu traiter cet élément / BetaSeries could not process this item")), nil
 	}
 }
 

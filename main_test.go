@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
@@ -33,6 +35,74 @@ func TestManifestDeclaresOnlyWhatTheWebhookCanDo(t *testing.T) {
 	}
 	if len(d.GetAuthMethods()) != 1 || d.GetAuthMethods()[0] != pluginv1.WatchSyncAuthMethod_WATCH_SYNC_AUTH_METHOD_API_KEY {
 		t.Fatalf("auth methods = %v, want API key only", d.GetAuthMethods())
+	}
+}
+
+const plexPage = "https://www.betaseries.com/compte/plex"
+
+// Silo always shows its own "API key" box below the plugin's form blocks, and
+// its label cannot be changed. The last block must therefore introduce it.
+func TestFormLeadsToTheWebhookURLBox(t *testing.T) {
+	schemas := loadCapability(t).GetConfigSchema()
+	if len(schemas) != 2 {
+		t.Fatalf("got %d form blocks, want 2", len(schemas))
+	}
+	first, last := schemas[0], schemas[1]
+	if !strings.Contains(first.GetDescription(), plexPage) {
+		t.Fatalf("the first block does not link to %s", plexPage)
+	}
+	if !strings.Contains(last.GetTitle(), "URL") || !strings.Contains(last.GetDescription(), "API key") {
+		t.Fatalf("the last block does not introduce the API key box: %q %q", last.GetTitle(), last.GetDescription())
+	}
+	// An optional block without fields is shown but never sent to the plugin.
+	if last.GetRequired() || len(last.GetAdminForm().GetFields()) != 0 || last.GetJsonSchema() != `{"type":"object","properties":{}}` {
+		t.Fatal("the last block must only hold text")
+	}
+}
+
+func TestUsernameIsOptional(t *testing.T) {
+	schema := loadCapability(t).GetConfigSchema()[0]
+	if schema.GetRequired() || schema.GetAdminForm().GetFields()[0].GetRequired() || strings.Contains(schema.GetJsonSchema(), "required") {
+		t.Fatal("the Plex username must be optional")
+	}
+}
+
+func containsWord(text string, words ...string) bool {
+	for _, word := range strings.Fields(strings.ToLower(text)) {
+		if slices.Contains(words, strings.Trim(word, ".,:;*()")) {
+			return true
+		}
+	}
+	return false
+}
+
+// Silo has no translations for plugin texts, so each one holds both languages.
+func TestTextsAreInFrenchAndEnglish(t *testing.T) {
+	m, err := manifest.Load(manifestJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, p := m.GetCapabilities()[0], m.GetPresentation()
+	texts := map[string]string{
+		"capability": c.GetDescription(), "summary": p.GetSummary(),
+		"description": p.GetDescriptionMarkdown(), "setup": p.GetSetupMarkdown(),
+	}
+	for _, schema := range c.GetConfigSchema() {
+		texts[schema.GetKey()] = schema.GetDescription()
+		for _, field := range schema.GetAdminForm().GetFields() {
+			texts[field.GetKey()] = field.GetDescription()
+		}
+	}
+	for name, text := range texts {
+		if !containsWord(text, "vous", "votre", "ouvrez", "collez", "laissez") {
+			t.Errorf("%s has no French text: %q", name, text)
+		}
+		if !containsWord(text, "the", "you", "your") {
+			t.Errorf("%s has no English text: %q", name, text)
+		}
+	}
+	if !strings.Contains(p.GetSetupMarkdown(), plexPage) {
+		t.Errorf("the setup guide does not link to %s", plexPage)
 	}
 }
 
