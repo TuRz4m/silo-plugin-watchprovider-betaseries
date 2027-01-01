@@ -58,9 +58,11 @@ func mustLoadZone(name string) *time.Location {
 // title is an episode, a movie or a show on BetaSeries, as the member has it.
 type title struct {
 	id        int
-	watched   bool
+	watched   bool // for a show, at least one episode
 	inAccount bool // movies and shows only, like favorited
 	favorited bool
+	archived  bool // shows only
+	note      int  // the member's, 0 without one
 }
 
 type apiEpisode struct {
@@ -111,6 +113,7 @@ func (s *Server) markWatched(ctx context.Context, current *batch, event *pluginv
 func (s *Server) markEpisode(ctx context.Context, conn connection, episode title, form url.Values) error {
 	form.Set("id", strconv.Itoa(episode.id))
 	form.Set("bulk", "false") // or every earlier episode is marked too
+	defer s.lockMember(conn)()
 	return s.api.post(ctx, conn, "/episodes/watched", form)
 }
 
@@ -120,6 +123,7 @@ func (s *Server) markMovie(ctx context.Context, conn connection, movie title, fo
 	form.Set("state", strconv.Itoa(stateWatched))
 	form.Set("mail", "0")
 	form.Set("twitter", "0")
+	defer s.lockMember(conn)()
 	return s.api.post(ctx, conn, "/movies/movie", form)
 }
 
@@ -218,6 +222,7 @@ func (s *Server) findMovieBy(ctx context.Context, conn connection, queries []url
 					Status    int  `json:"status"`
 					Favorited bool `json:"favorited"`
 				} `json:"user"`
+				Notes notes `json:"notes"`
 			} `json:"movie"`
 		}
 		err := s.api.get(ctx, conn, "/movies/movie", query, &answer)
@@ -226,7 +231,7 @@ func (s *Server) findMovieBy(ctx context.Context, conn connection, queries []url
 		}
 		if movie := answer.Movie; movie.ID != 0 {
 			status := movie.User.Status
-			return title{id: movie.ID, watched: status == stateWatched, inAccount: status >= stateToWatch, favorited: movie.User.Favorited}, nil
+			return title{id: movie.ID, watched: status == stateWatched, inAccount: status >= stateToWatch, favorited: movie.User.Favorited, note: int(movie.Notes.User)}, nil
 		}
 	}
 	return title{}, errUnknownMovie

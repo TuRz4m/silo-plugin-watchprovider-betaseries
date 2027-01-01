@@ -63,8 +63,12 @@ func (s *Server) watchlistPage(ctx context.Context, conn connection, request *pl
 		}
 	}
 	size := min(pageSize(request), defaultPageSize) // it also bounds the calls below
+	gone, err := s.siloKeys(ctx, conn, plan.Removed[:min(size, len(plan.Removed))])
+	if err != nil {
+		return nil, err
+	}
 	var items []*pluginv1.WatchSyncRemoteState
-	for _, key := range plan.Removed[:min(size, len(plan.Removed))] {
+	for _, key := range gone {
 		items = append(items, &pluginv1.WatchSyncRemoteState{ProviderItemKey: key, Watchlist: &pluginv1.WatchSyncRemoteListState{Removed: true}})
 	}
 	plan.Removed = plan.Removed[len(items):]
@@ -159,11 +163,9 @@ func (s *Server) listWatchlist(ctx context.Context, conn connection, isFirst boo
 // describe are left to the next sync.
 func (s *Server) readAdded(ctx context.Context, conn connection, plan listPlan, count int) ([]*pluginv1.WatchSyncRemoteState, listPlan, error) {
 	wanted := plan.Added[:count]
-	found := map[string]described{}
-	for _, describe := range []describer{s.describeShows, s.describeMovies} {
-		if err := s.describeEach(ctx, conn, describe, wanted, found); err != nil {
-			return nil, plan, err
-		}
+	found, err := s.describeTitles(ctx, conn, wanted)
+	if err != nil {
+		return nil, plan, err
 	}
 	if plan.IsFirst && (lacksAll(wanted, showKey, found) || lacksAll(wanted, movieKey, found)) {
 		return nil, plan, &apiFailure{kind: failureUnavailable}
@@ -188,10 +190,36 @@ func (s *Server) readAdded(ctx context.Context, conn connection, plan listPlan, 
 		if at, ok := parseWatchDate(titles[key]); ok {
 			listed.ListedAt = timestamppb.New(at)
 		}
-		items = append(items, &pluginv1.WatchSyncRemoteState{ProviderItemKey: key, Media: media, Watchlist: listed})
+		items = append(items, &pluginv1.WatchSyncRemoteState{ProviderItemKey: siloKey(key, title.media), Media: media, Watchlist: listed})
 	}
 	plan.Next.Titles, plan.Added = titles, plan.Added[count:]
 	return items, plan, nil
+}
+
+// siloKeys returns the keys under which Silo has titles. One that BetaSeries can
+// no longer describe keeps our key.
+func (s *Server) siloKeys(ctx context.Context, conn connection, keys []string) ([]string, error) {
+	found, err := s.describeTitles(ctx, conn, keys)
+	if err != nil {
+		return nil, err
+	}
+	named := make([]string, 0, len(keys))
+	for _, key := range keys {
+		named = append(named, siloKey(key, found[key].media))
+	}
+	return named, nil
+}
+
+// siloKey returns the key that Silo makes for a title. When it sends its
+// watchlist, Silo puts that key in place of ours, and it would then not know
+// which title a removal is about.
+func siloKey(key string, media *pluginv1.WatchSyncMedia) string {
+	for _, namespace := range []string{"imdb", "tmdb", "tvdb"} {
+		if id := media.GetExternalIds()[namespace]; id != "" {
+			return namespace + ":" + id
+		}
+	}
+	return key
 }
 
 // lacksAll reports whether none of several titles of a kind could be read.
@@ -211,6 +239,17 @@ func lacksAll(keys []string, prefix string, found map[string]described) bool {
 // without returns keys without some of them.
 func without(keys []string, some ...string) []string {
 	return slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return slices.Contains(some, key) })
+}
+
+// describeTitles returns the titles that BetaSeries can describe, by our key.
+func (s *Server) describeTitles(ctx context.Context, conn connection, keys []string) (map[string]described, error) {
+	found := map[string]described{}
+	for _, describe := range []describer{s.describeShows, s.describeMovies} {
+		if err := s.describeEach(ctx, conn, describe, keys, found); err != nil {
+			return nil, err
+		}
+	}
+	return found, nil
 }
 
 // describer adds to found the titles of its kind among keys.

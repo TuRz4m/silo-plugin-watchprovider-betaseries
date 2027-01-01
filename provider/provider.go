@@ -5,6 +5,7 @@ import (
 	"context"
 	"regexp"
 	"strconv"
+	"sync"
 	"time"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
@@ -24,6 +25,8 @@ type Server struct {
 	pluginv1.UnimplementedWatchSyncProviderServer
 	api *apiClient
 	now func() time.Time
+	// writes holds a lock for each member, by token.
+	writes sync.Map
 }
 
 // NewServer returns a provider that talks to BetaSeries.

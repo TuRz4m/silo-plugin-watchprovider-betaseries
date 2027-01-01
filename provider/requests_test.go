@@ -44,7 +44,7 @@ func syncRequests(t *testing.T, server *Server, settings map[string]string, curs
 					t.Errorf("%s cannot be found in the library", item.GetProviderItemKey())
 				}
 			}
-			found = append(found, sign+item.GetProviderItemKey())
+			found = append(found, sign+ourKey(item.GetProviderItemKey()))
 		}
 		if token = response.GetNextPageToken(); token == "" {
 			slices.Sort(found)

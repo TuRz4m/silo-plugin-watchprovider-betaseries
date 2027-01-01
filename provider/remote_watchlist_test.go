@@ -3,6 +3,7 @@ package provider
 import (
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -38,10 +39,23 @@ func changes(items []*pluginv1.WatchSyncRemoteState) []string {
 		if item.GetWatchlist().GetRemoved() {
 			sign = "-"
 		}
-		found = append(found, sign+item.GetProviderItemKey())
+		found = append(found, sign+ourKey(item.GetProviderItemKey()))
 	}
 	slices.Sort(found)
 	return found
+}
+
+// ourKey names a title of the fake account by its BetaSeries ID.
+func ourKey(key string) string {
+	id, _ := strconv.Atoi(strings.TrimPrefix(key, "imdb:tt"))
+	switch {
+	case id > 6000:
+		return movieKey + strconv.Itoa(id-6000)
+	case id > 3000:
+		return showKey + strconv.Itoa(id-3000)
+	default:
+		return key
+	}
 }
 
 func wantChanges(t *testing.T, items []*pluginv1.WatchSyncRemoteState, want ...string) {
@@ -61,7 +75,7 @@ func TestFirstSyncImportsTheWholeWatchlist(t *testing.T) {
 	slices.SortFunc(items, func(a, b *pluginv1.WatchSyncRemoteState) int {
 		return strings.Compare(a.GetProviderItemKey(), b.GetProviderItemKey())
 	})
-	movie, show := items[0].GetMedia(), items[1].GetMedia()
+	show, movie := items[0].GetMedia(), items[1].GetMedia()
 	if movie.GetMediaType() != pluginv1.WatchSyncMediaType_WATCH_SYNC_MEDIA_TYPE_MOVIE || movie.GetTitle() != "Movie 1" || movie.GetYear() != 1998 ||
 		movie.GetExternalIds()["tmdb"] != "5001" || movie.GetExternalIds()["imdb"] != "tt6001" {
 		t.Errorf("movie = %v", movie)
@@ -236,7 +250,7 @@ func TestOldestTitlesComeFirst(t *testing.T) {
 	fake.shows[1].added = "2026-07-01 10:00:00"
 	fake.toWatch[0].date = "2026-07-02 10:00:00"
 	items, _, _ := syncKind(t, server, watchlistKind, "", 50)
-	if got := keys(items); !slices.Equal(got, []string{"bs:show:2", "bs:movie:1", "bs:show:1"}) {
+	if got := keys(items); !slices.Equal(got, []string{"imdb:tt3002", "imdb:tt6001", "imdb:tt3001"}) {
 		t.Fatalf("items = %v", got)
 	}
 }

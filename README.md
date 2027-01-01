@@ -9,18 +9,23 @@ Une extension [Silo](https://github.com/Silo-Server/silo-server) qui synchronise
 | | Silo → BetaSeries | BetaSeries → Silo |
 |---|---|---|
 | Films et épisodes vus, avec leur date | oui | oui |
-| Liste à voir | pas encore | oui |
+| Liste à voir | oui | oui |
 | Films et séries favoris | oui | oui |
-| Notes | pas encore | pas encore |
+| Vos notes de films et de séries | oui, arrondies | oui |
 
-La synchronisation a lieu toutes les heures. Un film ou un épisode terminé dans Silo est envoyé aussitôt.
+La synchronisation a lieu toutes les heures. Ce que vous terminez, ajoutez ou notez dans Silo est envoyé aussitôt, sauf l'ajout à la liste à voir d'un titre absent de la bibliothèque, qui attend la synchronisation.
 
 À savoir :
 
 - **Favoris ajoutés dans Silo :** une série absente de votre compte BetaSeries y est ajoutée, et rejoint donc aussi votre liste à voir. Un film doit déjà être dans votre compte : sinon, Silo affiche un avertissement et le favori est envoyé une fois le film vu ou ajouté à vos films « à voir ».
 - **Favoris ajoutés sur BetaSeries :** un titre absent de la bibliothèque devient favori quand il y arrive.
 - **Favoris retirés :** activez **Synchroniser les retraits des favoris** pour qu'un retrait passe de l'autre côté. Ce réglage est désactivé par défaut : sans lui, le favori revient à la synchronisation suivante.
-- **Liste à voir :** elle reçoit vos films « à voir » et toutes les séries de votre compte, sauf celles archivées. Retirer un titre sur BetaSeries ne le retire pas encore de Silo.
+- **Liste à voir :** elle correspond, sur BetaSeries, à vos films « à voir » et à toutes les séries de votre compte, sauf celles archivées. Ajouter un titre dans Silo ne change rien à ce que BetaSeries a déjà : un film vu reste vu, et une série archivée le reste, sauf si vous venez de l'ajouter vous-même dans Silo.
+- **Titres retirés de la liste à voir :** activez **Synchroniser les retraits de la liste à voir** pour qu'un retrait passe de l'autre côté. Ce réglage est désactivé par défaut : sans lui, une série ou un film supprimé de BetaSeries y est remis par Silo à la synchronisation suivante, et un titre retiré dans Silo reste sur BetaSeries. L'activer plus tard envoie aussi les retraits déjà faits dans Silo. Avec lui, retirer un titre dans Silo ne fait rien perdre d'autre sur BetaSeries :
+  - une série jamais commencée quitte votre compte ; une série commencée ou favorite est archivée, avec sa progression ;
+  - un film à voir quitte votre compte, sauf s'il est favori ; un film vu reste vu.
+- **Notes :** BetaSeries note sur 5, sans demi-point. Un 7/10 dans Silo devient 4/5 sur BetaSeries, puis 8/10 dans Silo à la synchronisation suivante. Si un titre a une note différente de chaque côté, à la première synchronisation par exemple, celle de Silo remplace celle de BetaSeries. BetaSeries n'accepte de note que pour les titres de votre compte : les autres attendent, avec un avertissement.
+- **Notes retirées :** retirer la note d'une série passe dans les deux sens. Pour un film, BetaSeries garde la note malgré la demande : elle reste retirée dans Silo, avec un avertissement à chaque synchronisation. Une note impaire retirée moins d'une heure après avoir été donnée peut revenir, arrondie : retirez-la à nouveau.
 - **Visionnages sans date :** Silo ne peut pas les importer.
 - **Marquer comme non vu :** Silo ne le transmet pas, rien ne change donc sur BetaSeries.
 - **Position de lecture :** BetaSeries ne l'enregistre pas. Le réglage **Importer la progression en pause** de Silo n'a donc aucun effet.
@@ -47,9 +52,9 @@ Les nouvelles versions de test arrivent par le même catalogue. La version de te
 
 L'historique déjà présent dans Silo n'est pas envoyé. Pour l'envoyer, activez **Envoyer l'ancien historique** juste après la connexion, avant la première synchronisation. Ensuite, il faut déconnecter le profil et le reconnecter.
 
-Vous pouvez aussi désactiver **Importer l'historique de visionnage** ou **Synchroniser la liste à voir**.
+Vous pouvez aussi désactiver **Importer l'historique de visionnage** ou **Importer les notes**.
 
-Vos favoris sont envoyés aussi, et leurs séries ajoutées à votre compte BetaSeries. Pour l'éviter, désactivez **Synchroniser les favoris**.
+Vos favoris, votre liste à voir et vos notes sont envoyés aussi. Les séries favorites ou à voir sont alors ajoutées à votre compte BetaSeries, et les films de la liste à voir y sont marqués « à voir ». Pour l'éviter, désactivez **Synchroniser les favoris**, **Synchroniser la liste à voir** ou **Envoyer les notes**.
 
 Silo chiffre l'accès à votre compte, et l'extension ne l'écrit jamais dans les journaux.
 
@@ -63,6 +68,7 @@ Silo peut créer une demande pour chaque titre de votre liste à voir absent de 
   - **Ne pas demander ce qui est sur mes plateformes**, désactivée par défaut. Elle utilise les plateformes cochées dans votre compte BetaSeries. Un titre absent de la bibliothèque mais disponible sur l'une d'elles, même en partie, n'est ni demandé ni ajouté à la liste à voir. Il l'est s'il quitte vos plateformes, ou si vous désactivez l'option.
 - Ces options n'annulent aucune demande déjà faite. BetaSeries annonce parfois un film sur une plateforme avant qu'on puisse le regarder en France ; vous pouvez alors le demander vous-même dans Silo.
 - Les titres déjà présents à la première synchronisation rejoignent la liste à voir sans être demandés.
+- Les titres de votre liste à voir Silo absents de la bibliothèque et jamais demandés, par exemple ajoutés quand les demandes étaient désactivées, peuvent l'être après leur envoi sur BetaSeries, quelles que soient ces deux options.
 - Les demandes attendent votre accord, sauf si l'approbation automatique est activée.
 
 ## Venir de la version 0.2.0
@@ -77,6 +83,7 @@ Un visionnage envoyé par la 0.2.0 peut apparaître deux fois dans l'historique 
 - **Il manque un épisode :** BetaSeries le reconnaît à son identifiant TVDB, ou à celui de la série avec le numéro de l'épisode. Vérifiez qu'ils sont présents dans Silo.
 - **Il manque un film :** même chose avec son identifiant IMDb ou TMDB.
 - **Il manque une demande :** le titre doit avoir un identifiant TMDB sur BetaSeries.
+- **Un retrait de la liste à voir ne passe pas de l'autre côté :** Silo et BetaSeries doivent avoir le même identifiant IMDb pour ce titre. Sinon, retirez-le des deux côtés.
 - **« BetaSeries refuse cette connexion » :** déconnectez le profil, puis reconnectez-le. Pour ne pas perdre ce que vous avez vu entre-temps, activez aussitôt **Envoyer l'ancien historique** : ce qui est déjà vu sur BetaSeries n'est pas modifié.
 - **« Le service de connexion est privé » :** voir l'avertissement en haut de cette page.
 

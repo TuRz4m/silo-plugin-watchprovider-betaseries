@@ -35,6 +35,17 @@ func favoriteEvent(operation pluginv1.WatchSyncOperation, media pluginv1.WatchSy
 	return &pluginv1.WatchSyncEvent{EventId: "1", Operation: operation, ProviderItemKey: key, Media: &pluginv1.WatchSyncMedia{MediaType: media, ExternalIds: ids}}
 }
 
+// writes lists the changes made to the account, each with the title's ID.
+func writes(fake *fakeBetaSeries) string {
+	var sent []string
+	for _, request := range fake.received("") {
+		if !strings.HasPrefix(request.route, "GET ") {
+			sent = append(sent, request.route+" "+request.values.Get("id"))
+		}
+	}
+	return strings.Join(sent, ", ")
+}
+
 func TestFavoritesAreImportedAsACompleteList(t *testing.T) {
 	_, server := newFavorites(t)
 	for range 2 { // all of them each time
@@ -209,13 +220,7 @@ func TestFavoritesAreSent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fake, server := newFavorites(t)
 			wantStatuses(t, apply(t, server, test.event), test.want)
-			var sent []string
-			for _, request := range fake.received("") {
-				if !strings.HasPrefix(request.route, "GET ") {
-					sent = append(sent, request.route+" "+request.values.Get("id"))
-				}
-			}
-			if got := strings.Join(sent, ", "); got != test.sent {
+			if got := writes(fake); got != test.sent {
 				t.Fatalf("sent %q, want %q", got, test.sent)
 			}
 		})

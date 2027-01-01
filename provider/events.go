@@ -38,9 +38,13 @@ type batch struct {
 	outages    int                      // calls in a row that could not reach BetaSeries
 	paused     *pluginv1.WatchSyncFault // why the remaining events are not sent
 	blocked    bool                     // paused by BetaSeries: it is down or asks to slow down
+	// lists are those read to find titles to remove. Many removals may come at
+	// once, when the profile turns them on.
+	lists map[string]titleList
 }
 
-// ApplyEvents sends finished plays and favorites to BetaSeries, in order.
+// ApplyEvents sends finished plays and changes to favorites, the watchlist and
+// ratings to BetaSeries, in order.
 //
 // Each RETRY result uses up one of the few attempts Silo gives an event. So
 // when BetaSeries is down, the whole batch fails instead: Silo then keeps the
@@ -59,6 +63,7 @@ func (s *Server) ApplyEvents(ctx context.Context, request *pluginv1.WatchSyncApp
 		oldHistory: request.GetContext().GetConnectionSettings()[settingSendOldHistory] == "true",
 		deadline:   s.now().Add(batchBudget),
 		marked:     map[string]bool{},
+		lists:      map[string]titleList{},
 	}
 	if fault := s.prepare(ctx, current, request.GetEvents()); fault != nil {
 		return &pluginv1.WatchSyncApplyEventsResponse{Fault: fault}, nil
@@ -148,6 +153,14 @@ func (s *Server) senderOf(current *batch, event *pluginv1.WatchSyncEvent) (sende
 		return s.addFavorite, nil
 	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_REMOVE_FAVORITE:
 		return s.removeFavorite, nil
+	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_ADD_TO_WATCHLIST:
+		return s.addToWatchlist, nil
+	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_REMOVE_FROM_WATCHLIST:
+		return s.removeFromWatchlist, nil
+	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SET_RATING:
+		return s.setRating, nil
+	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_REMOVE_RATING:
+		return s.removeRating, nil
 	}
 	if isPlay, err := current.isFinishedPlay(event); err != nil || !isPlay {
 		return nil, err

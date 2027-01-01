@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -56,10 +57,13 @@ type fakeBetaSeries struct {
 	shows         []*fakeShow           // the account's shows, for history import
 	watchedMovies []fakeWatch
 	toWatch       []fakeWatch
-	otherMovies   []fakeWatch    // not in the account
-	hidden        map[string]int // "shows" or "movies" in the totals but not in the lists
-	refused       bool           // the token is no longer valid
-	subscribed    []int          // the member's platforms
+	ignoredMovies []fakeWatch // the member is not interested
+	otherMovies   []fakeWatch // not in the account
+	// erasesMovieNotes is how BetaSeries should behave.
+	erasesMovieNotes bool
+	hidden           map[string]int // "shows" or "movies" in the totals but not in the lists
+	refused          bool           // the token is no longer valid
+	subscribed       []int          // the member's platforms
 	// intercept can answer in place of the API. n counts the calls to a route.
 	intercept func(route string, values url.Values, n int) *answer
 	header    http.Header
@@ -132,6 +136,11 @@ func (f *fakeBetaSeries) answer(route string, values url.Values) *answer {
 		}
 		return apiError("4001")
 	case "POST /movies/movie":
+		if f.movie(values.Get("id")) != nil {
+			state, _ := strconv.Atoi(values.Get("state"))
+			f.moveMovie(values.Get("id"), state)
+			return success("movie", map[string]any{})
+		}
 		return mark(f.movies, values, "movie")
 	default:
 		return f.answerLibrary(route, values)

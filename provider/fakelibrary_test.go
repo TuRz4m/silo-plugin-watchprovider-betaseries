@@ -17,9 +17,20 @@ type fakeShow struct {
 	archived bool
 	outside  bool // not in the account
 	favorite bool
+	note     any // the member's, nil without one
 	added    string
 	// platforms is what BetaSeries says about where to watch it, if anything.
 	platforms any
+}
+
+// last is the last episode seen.
+func (s fakeShow) last() string {
+	for _, episode := range s.episodes {
+		if episode.seen {
+			return "S01E01"
+		}
+	}
+	return "S00E00"
 }
 
 type fakeWatch struct {
@@ -29,6 +40,7 @@ type fakeWatch struct {
 	date                       any // text, or nil
 	rewatches                  []string
 	favorite                   bool
+	note                       any
 	platforms                  any
 }
 
@@ -55,7 +67,7 @@ func (f *fakeBetaSeries) answerLibrary(route string, values url.Values) *answer 
 			}
 			return map[string]any{
 				"id": show.id, "title": show.title, "creation": "2005", "thetvdb_id": 1000 + show.id, "themoviedb_id": 2000 + show.id, "imdb_id": "tt" + strconv.Itoa(3000+show.id),
-				"platforms": show.platforms, "in_account": !show.outside, "user": map[string]any{"favorited": show.favorite},
+				"platforms": show.platforms, "in_account": !show.outside && !f.refused, "user": map[string]any{"favorited": show.favorite, "archived": show.archived, "last": show.last()}, "notes": f.notes(show.note),
 			}
 		})
 	case "GET /movies/movie":
@@ -64,7 +76,9 @@ func (f *fakeBetaSeries) answerLibrary(route string, values url.Values) *answer 
 				id = strings.TrimPrefix(id, "500")
 			}
 			if movie := f.movie(id); movie != nil {
-				return movie.describe(f.movieStatus(id), false)
+				described := movie.describe(f.movieStatus(id), false)
+				described["notes"] = f.notes(movie.note)
+				return described
 			}
 			return nil
 		})
@@ -76,6 +90,22 @@ func (f *fakeBetaSeries) answerLibrary(route string, values url.Values) *answer 
 		return success("services", services)
 	case "GET /shows/favorites", "GET /movies/favorites":
 		return f.listFavorites(route, values)
+	case "DELETE /shows/show", "POST /shows/archive", "DELETE /shows/archive":
+		show := f.show(values.Get("id"))
+		if show.outside {
+			return apiError("2004")
+		}
+		if strings.HasSuffix(route, "/archive") {
+			show.archived = strings.HasPrefix(route, "POST")
+		} else { // BetaSeries keeps the note
+			show.outside, show.favorite = true, false
+		}
+		return success("show", map[string]any{})
+	case "DELETE /movies/movie":
+		f.moveMovie(values.Get("id"), -1)
+		return success("movie", map[string]any{})
+	case "POST /shows/note", "DELETE /shows/note", "POST /movies/note", "DELETE /movies/note":
+		return f.rate(route, values)
 	case "POST /shows/show":
 		f.show(values.Get("id")).outside = false
 		return success("show", map[string]any{})
@@ -172,7 +202,7 @@ func (f *fakeBetaSeries) listFavorites(route string, values url.Values) *answer 
 }
 
 func (f *fakeBetaSeries) movie(id string) *fakeWatch {
-	for _, movies := range [][]fakeWatch{f.toWatch, f.watchedMovies, f.otherMovies} {
+	for _, movies := range [][]fakeWatch{f.toWatch, f.watchedMovies, f.ignoredMovies, f.otherMovies} {
 		for i := range movies {
 			if strconv.Itoa(movies[i].id) == id {
 				return &movies[i]
@@ -183,7 +213,7 @@ func (f *fakeBetaSeries) movie(id string) *fakeWatch {
 }
 
 func (f *fakeBetaSeries) movieStatus(id string) int {
-	for status, movies := range [][]fakeWatch{f.toWatch, f.watchedMovies} {
+	for status, movies := range [][]fakeWatch{f.toWatch, f.watchedMovies, f.ignoredMovies} {
 		for _, movie := range movies {
 			if strconv.Itoa(movie.id) == id {
 				return status
@@ -207,14 +237,16 @@ func (f *fakeBetaSeries) listShows(values url.Values) *answer {
 	if limit >= 200 {
 		return apiError("3004")
 	}
-	if values.Get("summary") != "true" || values.Get("includes") != "user" {
-		return &answer{http.StatusNotImplemented, "the progress is only in the summary"}
-	}
 	if f.refused {
 		return apiError("3001")
 	}
+	isSummary := values.Get("summary") == "true"
+	if isSummary && values.Get("includes") != "user" {
+		return &answer{http.StatusNotImplemented, "the progress is not included by default"}
+	}
+	all := slices.DeleteFunc(slices.Clone(f.shows), func(show *fakeShow) bool { return show.outside })
 	shows := []any{}
-	for _, show := range page(f.shows, values.Get("offset"), limit) {
+	for _, show := range page(all, values.Get("offset"), limit) {
 		seen, rewatched, latest := 0, 0, "1970-01-01 01:00:00"
 		for _, episode := range show.episodes {
 			if episode.seen {
@@ -225,12 +257,17 @@ func (f *fakeBetaSeries) listShows(values url.Values) *answer {
 				}
 			}
 		}
-		shows = append(shows, map[string]any{"id": show.id, "title": show.title, "user": map[string]any{
-			"remaining": len(show.episodes) - seen, "status": seen, "last": "S01E01", "latest_date": latest, "rewatch": map[string]any{"total": rewatched},
+		listed := map[string]any{"id": show.id, "title": show.title, "user": map[string]any{
+			"remaining": len(show.episodes) - seen, "status": seen, "last": show.last(), "latest_date": latest, "rewatch": map[string]any{"total": rewatched},
 			"archived": show.archived, "date": show.added,
-		}})
+		}}
+		if !isSummary {
+			listed["creation"], listed["thetvdb_id"], listed["themoviedb_id"], listed["imdb_id"] = 2005, 1000+show.id, 2000+show.id, "tt"+strconv.Itoa(3000+show.id)
+			listed["notes"] = f.notes(show.note)
+		}
+		shows = append(shows, listed)
 	}
-	return &answer{http.StatusOK, jsonText(map[string]any{"shows": shows, "total": len(f.shows) + f.hidden["shows"], "errors": []any{}})}
+	return &answer{http.StatusOK, jsonText(map[string]any{"shows": shows, "total": len(all) + f.hidden["shows"], "errors": []any{}})}
 }
 
 func (f *fakeBetaSeries) listMovies(values url.Values) *answer {
@@ -239,18 +276,61 @@ func (f *fakeBetaSeries) listMovies(values url.Values) *answer {
 	if limit > 1000 || err != nil || values.Get("order") != "added" {
 		return apiError("3001")
 	}
-	all := f.toWatch
-	if state == 1 {
-		all = f.watchedMovies
-	}
+	all := [][]fakeWatch{f.toWatch, f.watchedMovies, f.ignoredMovies}[state]
 	if f.refused {
 		all = nil
 	}
 	movies := []any{}
 	for _, movie := range page(all, values.Get("start"), limit) {
-		movies = append(movies, movie.describe(state, values.Get("summary") == "true"))
+		described := movie.describe(state, values.Get("summary") == "true")
+		if values.Get("summary") != "true" {
+			described["notes"] = f.notes(movie.note)
+		}
+		movies = append(movies, described)
 	}
 	return &answer{http.StatusOK, jsonText(map[string]any{"movies": movies, "total": len(all) + f.hidden["movies"], "errors": []any{}})}
+}
+
+// notes hides the member's note from a refused token.
+func (f *fakeBetaSeries) notes(user any) map[string]any {
+	if user == nil || f.refused {
+		user = 0
+	}
+	return map[string]any{"mean": 4.2, "total": 3, "user": user}
+}
+
+// rate takes whole notes from 1 to 5, for titles of the account. Like BetaSeries,
+// it says yes but keeps the note of a movie that should lose it.
+func (f *fakeBetaSeries) rate(route string, values url.Values) *answer {
+	note, err := strconv.Atoi(values.Get("note"))
+	isShow, isRemoval := strings.Contains(route, "/shows/"), strings.HasPrefix(route, "DELETE")
+	id := values.Get("id")
+	switch {
+	case !isRemoval && (err != nil || note < 1 || note > 5):
+		return apiError("3001")
+	case !isRemoval && (isShow && f.show(id).outside || !isShow && f.movieStatus(id) < 0):
+		return apiError("2004")
+	case isShow && isRemoval:
+		f.show(id).note = nil
+	case isShow:
+		f.show(id).note = note
+	case !isRemoval || f.erasesMovieNotes:
+		f.movie(id).note = note
+	}
+	return success("title", map[string]any{})
+}
+
+// moveMovie gives a movie another state, -1 being outside the account.
+func (f *fakeBetaSeries) moveMovie(id string, state int) {
+	movie := *f.movie(id)
+	lists := []*[]fakeWatch{&f.toWatch, &f.watchedMovies, &f.ignoredMovies, &f.otherMovies}
+	for _, list := range lists {
+		*list = slices.DeleteFunc(slices.Clone(*list), func(one fakeWatch) bool { return one.id == movie.id })
+	}
+	if state < 0 {
+		state, movie.favorite = 3, false
+	}
+	*lists[state] = append(*lists[state], movie)
 }
 
 func page[T any](all []T, start string, limit int) []T {
