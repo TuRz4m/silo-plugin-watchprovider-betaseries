@@ -37,7 +37,7 @@ The proxy must tell the relay who the visitor is, in the `X-Forwarded-For` heade
 - **nginx:** `proxy_pass http://127.0.0.1:8020;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`
 - **Caddy:** `reverse_proxy 127.0.0.1:8020` is enough.
 - **Nginx Proxy Manager:** see [below](#nginx-proxy-manager).
-- **Another proxy in Docker:** connect it to the `silo-relay` network with a fixed address, such as `172.30.77.10`, and send it to `relay:8020`. Set `RELAY_TRUSTED_PROXIES` to that address, and remove the `ports` lines from `compose.yaml`.
+- **Another proxy in Docker, or on another machine:** follow steps 1 and 2 [below](#nginx-proxy-manager).
 - **Cloudflare in front of your proxy:** never put Cloudflare's networks in `RELAY_TRUSTED_PROXIES`. Its customers can send requests from them, with any address they like. Let your proxy find the visitor instead, and accept connections only from Cloudflare. In nginx:
 
   ```nginx
@@ -47,32 +47,19 @@ The proxy must tell the relay who the visitor is, in the `X-Forwarded-For` heade
   proxy_set_header X-Forwarded-For $remote_addr;
   ```
 
-The relay believes this header only from the addresses in `RELAY_TRUSTED_PROXIES`. Keep the `127.0.0.1` in `compose.yaml`: without it, someone could reach the relay without the proxy and may appear to be it.
+The relay believes this header only from the addresses in `RELAY_TRUSTED_PROXIES`. Never open port 8020 on your router: visitors must come through the proxy.
 
 ### Nginx Proxy Manager
 
-These steps are for Nginx Proxy Manager in Docker, on the same machine as the relay.
+The proxy only needs your server's address and port 8020. It doesn't have to join the relay's network.
 
-1. Connect it to the relay's network with a fixed address. In **its** `compose.yaml`, keep the networks it already has and add this one:
+1. In the relay's `.env`, set `RELAY_HOST_IP` to the local address of the relay's machine, such as `192.168.1.20`. Don't use `0.0.0.0`.
 
-   ```yaml
-   services:
-     app: # the name of your Nginx Proxy Manager service
-       networks:
-         default:
-         silo-relay:
-           ipv4_address: 172.30.77.10
+2. Set `RELAY_TRUSTED_PROXIES`, then run `docker compose up -d`:
+   - Proxy on the same machine: `172.30.77.1`. Docker shows the relay this address for everything that comes from its own machine.
+   - Proxy on another machine: that machine's address.
 
-   networks:
-     silo-relay:
-       external: true
-   ```
-
-   Start the relay first, since it creates the network. Then run `docker compose up -d` for Nginx Proxy Manager.
-
-2. In the relay's `.env`, set `RELAY_TRUSTED_PROXIES=172.30.77.10`, then run `docker compose up -d`.
-
-3. Add a proxy host with your domain, scheme `http`, forward hostname `relay` and port `8020`. In the **SSL** tab, request a certificate and turn on **Force SSL**.
+3. Add a proxy host with your domain, scheme `http`, the address from step 1 as the forward hostname, and port `8020`. In the **SSL** tab, request a certificate and turn on **Force SSL**.
 
 4. In its **Advanced** tab (the gear icon in recent versions), paste:
 
@@ -107,4 +94,5 @@ Each address can start 5 logins per minute, and all addresses together 60.
 | `BETASERIES_CLIENT_SECRET_FILE` | | A file that holds the secret, such as a Docker secret. Keep it outside this repository |
 | `RELAY_ALLOWED_IPS` | yes | Who may use the relay, or `*` |
 | `RELAY_TRUSTED_PROXIES` | behind a proxy | Addresses of your HTTPS proxies |
-| `RELAY_ADDR` | | Where the relay listens, `:8020` by default |
+| `RELAY_HOST_IP` | | The address of this machine where Docker opens port 8020, `127.0.0.1` by default |
+| `RELAY_ADDR` | | Where the relay listens inside its container, `:8020` by default |
