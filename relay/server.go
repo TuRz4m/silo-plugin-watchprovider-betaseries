@@ -14,12 +14,14 @@ import (
 )
 
 const (
-	// A login needs one device call, then a token call every five seconds.
-	deviceLimit = 5
-	tokenLimit  = 30
-	limitWindow = time.Minute
-
+	limitWindow     = time.Minute
 	maxRequestBytes = 1 << 10
+)
+
+// A login needs one device call, then a token call at most every five seconds.
+var (
+	deviceLimits = limits{client: 5, total: 60}
+	tokenLimits  = limits{client: 30, total: 600}
 )
 
 // Error codes, as the plugin receives them.
@@ -53,12 +55,23 @@ func newHandler(config Config, log *slog.Logger, baseURL string) http.Handler {
 		login: newLoginClient(config, baseURL), log: log,
 	}
 	mux := http.NewServeMux()
-	mux.Handle("POST /v1/device", s.guard(newLimiter(deviceLimit, limitWindow, time.Now), s.device))
-	mux.Handle("POST /v1/token", s.guard(newLimiter(tokenLimit, limitWindow, time.Now), s.token))
+	mux.Handle("POST /v1/device", s.guard(newLimiter(deviceLimits, limitWindow, time.Now), s.device))
+	mux.Handle("POST /v1/token", s.guard(newLimiter(tokenLimits, limitWindow, time.Now), s.token))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		s.reply(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
-	return mux
+	return hangUp(mux)
+}
+
+// hangUp stops reading a request once it is answered. Go would otherwise wait
+// for the rest of a refused request, so a stranger could hold many connections.
+func hangUp(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r)
+		// Not every ResponseWriter can do this, and the server's read timeout
+		// remains.
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now())
+	})
 }
 
 // guard lets a request through only from an allowed address and within the

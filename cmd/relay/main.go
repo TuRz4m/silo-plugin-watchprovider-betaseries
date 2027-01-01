@@ -58,6 +58,8 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger) er
 		IdleTimeout:       time.Minute,
 		MaxHeaderBytes:    maxHeaderBytes,
 	}
+	// One request per connection, so that the handler can hang up after it.
+	server.SetKeepAlivesEnabled(false)
 	failed := make(chan error, 1)
 	go func() { failed <- server.ListenAndServe() }()
 	log.Info("relay started", "address", config.Addr)

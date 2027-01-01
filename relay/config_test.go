@@ -80,3 +80,12 @@ func TestLoadConfigReadsTheSecretFromAFile(t *testing.T) {
 		t.Fatal("a missing secret file must be an error")
 	}
 }
+
+func TestMissingSecretFileIsNotRepeated(t *testing.T) {
+	_, err := LoadConfig(func(name string) string {
+		return map[string]string{"BETASERIES_CLIENT_ID": "k", "BETASERIES_CLIENT_SECRET_FILE": testSecret, "RELAY_ALLOWED_IPS": "*"}[name]
+	})
+	if err == nil || strings.Contains(err.Error(), testSecret) {
+		t.Fatalf("got %v; the setting may hold the secret by mistake", err)
+	}
+}

@@ -36,8 +36,15 @@ The proxy must tell the relay who the visitor is, in the `X-Forwarded-For` heade
 
 - **nginx:** `proxy_pass http://127.0.0.1:8080;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`
 - **Caddy:** `reverse_proxy 127.0.0.1:8080` is enough.
-- **A proxy in Docker:** connect it to the `relay` network, send it to `relay:8080`, and set `RELAY_TRUSTED_PROXIES` to its address on that network. Give it a fixed address there, and remove the `ports` lines from `compose.yaml`.
-- **A service such as Cloudflare in front:** add its networks to `RELAY_TRUSTED_PROXIES` too. Otherwise the relay sees Cloudflare's address instead of the visitor's.
+- **A proxy in Docker:** connect it to the `silo-relay` network with a fixed address, such as `172.30.77.10`, and send it to `relay:8080`. Set `RELAY_TRUSTED_PROXIES` to that address, and remove the `ports` lines from `compose.yaml`.
+- **Cloudflare in front of your proxy:** never put Cloudflare's networks in `RELAY_TRUSTED_PROXIES`. Its customers can send requests from them, with any address they like. Let your proxy find the visitor instead, and accept connections only from Cloudflare. In nginx:
+
+  ```nginx
+  # One line for each network on https://www.cloudflare.com/ips
+  set_real_ip_from 173.245.48.0/20;
+  real_ip_header CF-Connecting-IP;
+  proxy_set_header X-Forwarded-For $remote_addr;
+  ```
 
 The relay believes this header only from the addresses in `RELAY_TRUSTED_PROXIES`. Keep the `127.0.0.1` in `compose.yaml`: without it, someone could reach the relay without the proxy and may appear to be it.
 
@@ -50,12 +57,12 @@ curl -X POST https://your-relay.example/v1/device
 docker compose logs relay    # on the relay's server
 ```
 
-- `client=203.0.113.7`: this is the address to add.
+- `client=203.0.113.7`: this is the address to add, **if it is your Silo server's own address**. To be sure, send the same request from another network, such as a phone without Wi-Fi: the log must show a different address. If it doesn't, the proxy hides its visitors, and adding the address would let everyone in.
 - `connection=…` with a message about `RELAY_TRUSTED_PROXIES`: the proxy's address is missing from that setting. **Don't** put this address in `RELAY_ALLOWED_IPS`.
 
 After changing `.env`, run `docker compose up -d` again. To open the relay to everyone, set `RELAY_ALLOWED_IPS=*`.
 
-Each address can start 5 logins per minute.
+Each address can start 5 logins per minute, and all addresses together 60.
 
 ## Settings
 
@@ -63,7 +70,7 @@ Each address can start 5 logins per minute.
 |---|---|---|
 | `BETASERIES_CLIENT_ID` | yes | The app's key |
 | `BETASERIES_CLIENT_SECRET` | yes, or the next one | The app's secret |
-| `BETASERIES_CLIENT_SECRET_FILE` | | A file that holds the secret, such as a Docker secret |
+| `BETASERIES_CLIENT_SECRET_FILE` | | A file that holds the secret, such as a Docker secret. Keep it outside this repository |
 | `RELAY_ALLOWED_IPS` | yes | Who may use the relay, or `*` |
 | `RELAY_TRUSTED_PROXIES` | behind a proxy | Addresses of your HTTPS proxies |
 | `RELAY_ADDR` | | Where the relay listens, `:8080` by default |

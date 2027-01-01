@@ -5,6 +5,7 @@ package relay
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/netip"
 	"os"
 	"strings"
@@ -70,7 +71,12 @@ func loadSecret(get func(string) string) (string, error) {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", envClientSecretFile, err)
+		// Without the path: it may be the secret, pasted into the wrong setting.
+		var cause *fs.PathError
+		if errors.As(err, &cause) {
+			err = cause.Err
+		}
+		return "", fmt.Errorf("%s: cannot read the file: %w", envClientSecretFile, err)
 	}
 	secret := strings.TrimSpace(string(data))
 	if secret == "" {

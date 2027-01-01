@@ -3,8 +3,8 @@ name: Release
 # To release: set "version" in manifest.json on main, then push the tag
 # v<version>. Silo servers find the new version through catalog.json.
 #
-# A version with a suffix, such as 0.3.0-beta.1, can be tagged on any branch. It
-# is published as a separate plugin that installs next to the normal one, and
+# A version with a suffix, such as 0.3.0-beta.1, can be tagged on any branch
+# that has this file. It is published as a separate plugin that installs next to the normal one, and
 # never as the latest release. Its catalog is on the beta-channel release.
 on:
   push:

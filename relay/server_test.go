@@ -252,7 +252,7 @@ func TestStrangersAreRefused(t *testing.T) {
 
 func TestRateLimits(t *testing.T) {
 	relay := newRelay(t, 200, deviceAnswer)
-	for range deviceLimit {
+	for range deviceLimits.client {
 		if got := relay.send("POST", "/v1/device", allowedPeer, ""); got.Code != 200 {
 			t.Fatalf("refused too early: %d", got.Code)
 		}

@@ -53,6 +53,18 @@ func TestServesUntilStoppedAndReportsHealth(t *testing.T) {
 		t.Errorf("an address outside the list got %d", response.StatusCode)
 	}
 
+	// A stranger that announces a body and never sends it must not be waited for.
+	stalled, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = stalled.Close() }()
+	_, _ = io.WriteString(stalled, "POST /v1/device HTTP/1.1\r\nHost: relay\r\nContent-Length: 1000\r\n\r\n")
+	_ = stalled.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if answer, err := io.ReadAll(stalled); err != nil || !strings.Contains(string(answer), "403") {
+		t.Errorf("a stalled request got %q %v", answer, err)
+	}
+
 	stop()
 	if err := <-done; err != nil {
 		t.Errorf("stopping returned %v", err)

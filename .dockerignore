@@ -2,8 +2,6 @@
 *
 !go.mod
 !go.sum
-!cmd/relay
-!relay
-**/.env
-**/.env.*
+!cmd/relay/*.go
+!relay/*.go
 **/*_test.go
