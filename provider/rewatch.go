@@ -38,7 +38,10 @@ func (b *batch) stepFor(known title, event *pluginv1.WatchSyncEvent) watchStep {
 	if first, dated := wallClock(known.firstWatch); dated && (play.Before(first) || isSamePlay(play, first)) {
 		return leaveAlone
 	}
-	for _, text := range known.rewatches {
+	if known.rewatches.total > len(known.rewatches.dates) { // one of them may be this play
+		return leaveAlone
+	}
+	for _, text := range known.rewatches.dates {
 		if rewatch, dated := wallClock(text); dated && isSamePlay(play, rewatch) {
 			return leaveAlone
 		}

@@ -16,7 +16,8 @@ const justAdded = 10 * time.Minute
 
 // lockMember keeps a title that is being marked as watched from being removed
 // or marked as to watch: Silo takes a finished movie off the watchlist while it
-// sends the play. It returns what unlocks.
+// sends the play. It also keeps two reports of one play from both being added as
+// a rewatch. It returns what unlocks.
 func (s *Server) lockMember(conn connection) func() {
 	lock, _ := s.writes.LoadOrStore(conn.token, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()

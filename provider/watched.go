@@ -63,9 +63,9 @@ type title struct {
 	favorited bool
 	archived  bool // shows only
 	note      int  // the member's, 0 without one
-	// The dates of the plays, as BetaSeries writes them. Episodes and movies only.
+	// The plays, with their dates as BetaSeries writes them. Episodes and movies only.
 	firstWatch string
-	rewatches  []string
+	rewatches  rewatches
 }
 
 type apiEpisode struct {
@@ -81,7 +81,7 @@ type apiEpisode struct {
 }
 
 func (e apiEpisode) title() title {
-	return title{id: e.ID, watched: e.User.Seen, firstWatch: string(e.User.Date), rewatches: e.User.Rewatch.dates}
+	return title{id: e.ID, watched: e.User.Seen, firstWatch: string(e.User.Date), rewatches: e.User.Rewatch}
 }
 
 // markWatched marks the event's title, or adds a rewatch to one that already is:
@@ -258,7 +258,7 @@ func (s *Server) findMovieBy(ctx context.Context, conn connection, queries []url
 			user := movie.User
 			return title{
 				id: movie.ID, watched: user.Status == stateWatched, inAccount: user.Status >= stateToWatch, favorited: user.Favorited, note: int(movie.Notes.User),
-				firstWatch: string(user.Date), rewatches: user.Rewatch.dates,
+				firstWatch: string(user.Date), rewatches: user.Rewatch,
 			}, nil
 		}
 	}
