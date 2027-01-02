@@ -6,8 +6,9 @@ import (
 	"strings"
 )
 
-// finalStatuses are those of a show that will have no new season. BetaSeries does
-// not document them, so any other status counts as not final.
+// finalStatuses are those of a show that will have no new season. Cancelled shows
+// have this one too. BetaSeries does not document its statuses, so any other counts
+// as not final.
 var finalStatuses = []looseText{"Ended"}
 
 func isOver(status looseText) bool { return slices.Contains(finalStatuses, status) }

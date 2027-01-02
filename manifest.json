@@ -181,7 +181,7 @@
           {
             "key": "archive_finished_shows",
             "label": "Archiver les séries terminées",
-            "description": "Quand vous voyez ou marquez comme vu dans Silo le dernier épisode d'une série terminée, elle est archivée sur BetaSeries. Une série encore en cours ne l'est pas. Celles que vous aviez déjà finies ne changent pas.",
+            "description": "Quand vous voyez ou marquez comme vu dans Silo le dernier épisode d'une série terminée ou annulée, elle est archivée sur BetaSeries. Une série encore en cours ne l'est pas. Celles que vous aviez déjà finies ne changent pas.",
             "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
             "default_value": false
           }
