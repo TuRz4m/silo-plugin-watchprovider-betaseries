@@ -28,6 +28,7 @@ const (
 
 	// CodeBadKey is the code of an Error when BetaSeries does not know the key.
 	CodeBadKey   = 1001
+	codeBadToken = 2001
 	codeNotFound = 4001
 )
 
@@ -119,11 +120,13 @@ func New(options Options) *Client {
 	}
 }
 
-// Error is an answer that says nothing about the title.
+// Error is an answer that gives neither a rating nor its absence.
 type Error struct {
 	HTTPStatus int
 	Code       int    // first BetaSeries error code, 0 if none
 	RetryAfter string // the header, if any
+	// TitleOnly means that BetaSeries works, and fails on this title.
+	TitleOnly bool
 }
 
 func (e *Error) Error() string {
@@ -213,11 +216,27 @@ func parse(response *http.Response, body []byte) (*title, error) {
 		return nil, nil
 	}
 	if readErr != nil || status != http.StatusOK || code != 0 {
-		return nil, &Error{HTTPStatus: status, Code: code, RetryAfter: response.Header.Get("Retry-After")}
+		return nil, &Error{
+			HTTPStatus: status, Code: code, RetryAfter: response.Header.Get("Retry-After"),
+			TitleOnly: isTitleOnly(status, code, json.Valid(body)),
+		}
 	}
 	found := cmp.Or(answer.Movie, answer.Show)
 	if found == nil || found.ID == 0 {
 		return nil, nil
 	}
 	return found, nil
+}
+
+// isTitleOnly follows what BetaSeries does: it answers some titles with HTTP
+// 500, and explains its refusals with HTTP 400 or 200. Anything else, such as a
+// page that is not JSON, is an outage.
+func isTitleOnly(status, code int, isJSON bool) bool {
+	switch status {
+	case http.StatusInternalServerError:
+		return true
+	case http.StatusOK, http.StatusBadRequest:
+		return isJSON && code != CodeBadKey && code != codeBadToken
+	}
+	return false
 }

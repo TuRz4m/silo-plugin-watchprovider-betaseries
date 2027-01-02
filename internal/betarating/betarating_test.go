@@ -119,8 +119,11 @@ func TestFailures(t *testing.T) {
 		want   Error
 	}{
 		"bad key":          {400, strings.Replace(leak, "CODE", "1001", 1), Error{HTTPStatus: 400, Code: CodeBadKey}},
-		"other error":      {400, strings.Replace(leak, "CODE", "9", 1), Error{HTTPStatus: 400, Code: 9}},
+		"other error":      {400, strings.Replace(leak, "CODE", "9", 1), Error{HTTPStatus: 400, Code: 9, TitleOnly: true}},
 		"error with 200":   {200, strings.Replace(leak, "CODE", "1001", 1), Error{HTTPStatus: 200, Code: CodeBadKey}},
+		"broken title":     {500, testKey, Error{HTTPStatus: 500, TitleOnly: true}},
+		"unexpected JSON":  {200, `{"movie":{"id":1,"notes":[]}}`, Error{HTTPStatus: 200, TitleOnly: true}},
+		"bad token":        {400, strings.Replace(leak, "CODE", "2001", 1), Error{HTTPStatus: 400, Code: 2001}},
 		"slow down":        {429, testKey, Error{HTTPStatus: 429, RetryAfter: "7"}},
 		"outage":           {503, strings.Replace(leak, "CODE", "4001", 1), Error{HTTPStatus: 503, Code: 4001, RetryAfter: "7"}},
 		"a page, not JSON": {200, "<html>" + testKey, Error{HTTPStatus: 200}},

@@ -1,5 +1,6 @@
-// Package relay performs the two BetaSeries login calls that need the app's
-// secret, so the secret stays on one server instead of in every plugin.
+// Package relay performs the BetaSeries calls that need the app's secret or its
+// key without a member: logins, and the public ratings of titles. Both stay on
+// one server instead of in every plugin.
 package relay
 
 import (

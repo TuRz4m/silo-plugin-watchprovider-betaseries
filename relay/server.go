@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/TuRz4m/silo-plugin-watchprovider-betaseries/internal/betalogin"
+	"github.com/TuRz4m/silo-plugin-watchprovider-betaseries/internal/betarating"
 )
 
 const (
@@ -33,6 +34,8 @@ const (
 	errorRateLimited    = "rate_limited"
 	errorInvalidRequest = "invalid_request"
 	errorUpstream       = "upstream"
+	// errorTitleFailed means that BetaSeries fails on this title only.
+	errorTitleFailed = "title_failed"
 )
 
 // BetaSeries does not document what a device code looks like, so any printable
@@ -43,13 +46,15 @@ type server struct {
 	access  AccessList
 	trusted []netip.Prefix
 	login   *betalogin.Client
+	ratings *betarating.Client
+	cache   *ratingCache
 	// clientID is the app's public key, which the plugin needs for every call.
 	clientID string
 	log      *slog.Logger
 }
 
-// NewHandler returns the relay's routes: one starts a login, one finishes it,
-// and one reports that the relay is running.
+// NewHandler returns the relay's routes: one starts a login, one finishes it, one
+// gives the public rating of a title, and one reports that the relay is running.
 func NewHandler(config Config, log *slog.Logger) http.Handler {
 	return newHandler(config, log, "")
 }
@@ -60,11 +65,16 @@ func newHandler(config Config, log *slog.Logger, baseURL string) http.Handler {
 		login: betalogin.New(betalogin.Options{
 			ClientID: config.ClientID, ClientSecret: config.ClientSecret, UserAgent: userAgent, BaseURL: baseURL,
 		}),
+		ratings: betarating.New(betarating.Options{
+			Key: config.ClientID, UserAgent: userAgent, BaseURL: baseURL,
+		}),
+		cache:    newRatingCache(maxCachedRatings, ratingLifetime, time.Now),
 		clientID: config.ClientID, log: log,
 	}
 	mux := http.NewServeMux()
 	mux.Handle("POST /v1/device", s.guard(newLimiter(deviceLimits, limitWindow, time.Now), s.device))
 	mux.Handle("POST /v1/token", s.guard(newLimiter(tokenLimits, limitWindow, time.Now), s.token))
+	mux.Handle("POST /v1/rating", s.guard(newLimiter(ratingLimits, limitWindow, time.Now), s.rating))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		s.reply(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -148,14 +158,25 @@ func readDeviceCode(w http.ResponseWriter, r *http.Request) (string, error) {
 		DeviceCode string `json:"device_code"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBytes))
-	if err := decoder.Decode(&request); err != nil {
+	if err := decodeOnly(decoder, &request); err != nil {
 		return "", err
 	}
-	// Nothing may follow, and reading to the end enforces the size limit.
-	if _, err := decoder.Token(); err != io.EOF || !deviceCodePattern.MatchString(request.DeviceCode) {
+	if !deviceCodePattern.MatchString(request.DeviceCode) {
 		return "", errors.New("invalid device code")
 	}
 	return request.DeviceCode, nil
+}
+
+// decodeOnly reads the one JSON value of a request.
+func decodeOnly(decoder *json.Decoder, out any) error {
+	if err := decoder.Decode(out); err != nil {
+		return err
+	}
+	// Nothing may follow, and reading to the end enforces the size limit.
+	if _, err := decoder.Token(); err != io.EOF {
+		return errors.New("unexpected data after the request")
+	}
+	return nil
 }
 
 func (s *server) upstreamFailed(w http.ResponseWriter, message string, err error) {
