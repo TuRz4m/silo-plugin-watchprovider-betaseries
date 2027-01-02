@@ -30,7 +30,9 @@ func (s *Server) markDropped(ctx context.Context, current *batch, event *pluginv
 		return false, ignoreUnknownShow(err)
 	}
 	delete(current.played, show.id) // abandoned after that play
-	if show.archived {
+	// Another server may still offer a show archived when it was finished. Only a
+	// new date in the archives tells it that the show is now abandoned.
+	if show.archived && isFinishedShow(show.status, show.remaining) {
 		return false, nil
 	}
 	form := url.Values{"id": {strconv.Itoa(show.id)}}

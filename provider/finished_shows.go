@@ -97,7 +97,7 @@ func (s *Server) settleShow(ctx context.Context, current *batch, id int, isRecen
 func (s *Server) isAllSeen(ctx context.Context, conn connection, show url.Values) (bool, error) {
 	var answer struct {
 		Episodes []struct {
-			Season looseInt `json:"season"`
+			Season maybeInt `json:"season"`
 			User   struct {
 				Seen   bool `json:"seen"`
 				Hidden bool `json:"hidden"`
@@ -111,7 +111,7 @@ func (s *Server) isAllSeen(ctx context.Context, conn connection, show url.Values
 	seen := 0
 	for _, episode := range answer.Episodes {
 		switch {
-		case episode.Season == 0 || episode.User.Hidden:
+		case episode.Season == maybeInt{isKnown: true} || episode.User.Hidden:
 		case !episode.User.Seen:
 			return false, nil
 		default:

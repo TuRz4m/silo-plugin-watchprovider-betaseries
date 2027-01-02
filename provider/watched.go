@@ -64,7 +64,7 @@ type title struct {
 	archived  bool      // shows only
 	note      int       // the member's, 0 without one
 	status    looseText // shows only, like remaining
-	remaining episodesLeft
+	remaining maybeInt
 	// The plays, with their dates as BetaSeries writes them. Episodes and movies only.
 	firstWatch string
 	rewatches  rewatches

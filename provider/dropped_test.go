@@ -36,7 +36,7 @@ func TestDropsAreSent(t *testing.T) {
 		"drop a show never started":  {dropEvent(markDropped, "1001"), applied, "POST /shows/archive 1"},
 		"drop by our key":            {favoriteEvent(markDropped, seriesType, "bs:show:2", nil), applied, "POST /shows/archive 2"},
 		"drop by the TMDB ID":        {favoriteEvent(markDropped, seriesType, "", map[string]string{"tmdb": "2002"}), applied, "POST /shows/archive 2"},
-		"drop an archived show":      {dropEvent(markDropped, "1003"), noChange, ""},
+		"drop an archived show":      {dropEvent(markDropped, "1003"), applied, "POST /shows/archive 3"},
 		"drop a show outside":        {dropEvent(markDropped, "1005"), applied, "POST /shows/show 5, POST /shows/archive 5"},
 		"drop an unknown show":       {dropEvent(markDropped, "1009"), noChange, ""},
 		"drop with only a TMDB ID":   {favoriteEvent(markDropped, seriesType, "", map[string]string{"tmdb": "9"}), noChange, ""},
@@ -88,6 +88,29 @@ func TestAnUndoKeepsAFinishedShowArchived(t *testing.T) {
 				t.Errorf("archived: %v, want %v", fake.shows[2].archived, isArchived)
 			}
 		})
+	}
+}
+
+// Another server may still offer a show that was archived when it was finished. A
+// new date in the archives tells it that the show is now abandoned.
+func TestADropOfAnArchivedShowIsDatedAgain(t *testing.T) {
+	for left, want := range map[int]string{0: "", 1: "POST /shows/archive 3"} {
+		fake, server := newAccount(t)
+		fake.shows[2] = seenShow(3, 2, 2+left)
+		fake.shows[2].archived, fake.shows[2].status = true, "Ended"
+		applyAs(t, server, withSettings(settingFollowArchives), dropEvent(markDropped, "1003"))
+		if sent := writes(fake); sent != want {
+			t.Errorf("%d left: sent %q, want %q", left, sent, want)
+		}
+	}
+}
+
+func TestAShowThatCannotBeAddedIsNotArchived(t *testing.T) {
+	fake, server := newAccount(t)
+	fake.reply("POST /shows/show", 500, "")
+	wantStatuses(t, applyAs(t, server, withSettings(settingFollowArchives), dropEvent(markDropped, "1005")), retry)
+	if sent := fake.received("POST /shows/archive"); len(sent) != 0 {
+		t.Errorf("sent %v", sent)
 	}
 }
 

@@ -32,7 +32,7 @@ func TestFinishedNeedsAKnownCount(t *testing.T) {
 		{"Continuing", "0", false},
 		{"", "0", false},
 	} {
-		var left episodesLeft
+		var left maybeInt
 		if tc.remaining != "" {
 			if err := json.Unmarshal([]byte(tc.remaining), &left); err != nil {
 				t.Fatalf("%s: %v", tc.remaining, err)
@@ -59,7 +59,7 @@ func TestAccountShowsCarryTheirState(t *testing.T) {
 	if one := shows[0]; !one.Archived || one.Status != "Ended" || !isFinishedShow(one.Status, one.Remaining) {
 		t.Errorf("finished show = %+v", one)
 	}
-	if one := shows[1]; one.Archived || one.Status != "Continuing" || one.Remaining != (episodesLeft{count: 2, isKnown: true}) {
+	if one := shows[1]; one.Archived || one.Status != "Continuing" || one.Remaining != (maybeInt{value: 2, isKnown: true}) {
 		t.Errorf("started show = %+v", one)
 	}
 }

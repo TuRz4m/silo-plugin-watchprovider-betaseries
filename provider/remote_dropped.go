@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -11,12 +12,13 @@ import (
 
 // droppedCheckpoint is the cursor of the abandoned shows. It holds the keys of
 //   - the archived shows that were finished: with a new season such a show looks
-//     abandoned, but the profile may well want to watch it;
+//     abandoned, but the profile may well want to watch it. Each has the date of
+//     its archiving: archived again since, it is abandoned;
 //   - the shows given to Silo as abandoned, to name those that left the archives.
 type droppedCheckpoint struct {
-	MemberID  int      `json:"member"`
-	Finished  []string `json:"finished,omitempty"`
-	Abandoned []string `json:"abandoned,omitempty"`
+	MemberID  int               `json:"member"`
+	Finished  map[string]string `json:"finished,omitempty"`
+	Abandoned []string          `json:"abandoned,omitempty"`
 }
 
 // droppedPlan is the page token. Like favoritesPlan, it holds all that is left to
@@ -75,13 +77,14 @@ func (s *Server) planDropped(ctx context.Context, conn connection, cursor string
 	if err != nil {
 		return droppedPlan{}, err
 	}
-	plan := newDroppedPlan(shows, isComplete, previous)
-	plan.Next.MemberID = account.ID
-	if len(plan.Left) > len(plan.Gone) {
-		if plan.Dates, err = s.archiveDates(ctx, conn, account.ID); err != nil {
+	var dates map[string]string
+	if slices.ContainsFunc(shows, func(show knownTitle) bool { return show.Archived }) {
+		if dates, err = s.archiveDates(ctx, conn, account.ID); err != nil {
 			return droppedPlan{}, err
 		}
 	}
+	plan := newDroppedPlan(shows, isComplete, dates, previous)
+	plan.Next.MemberID = account.ID
 	_, err = s.fetchMember(ctx, conn)
 	return plan, err
 }
@@ -89,15 +92,20 @@ func (s *Server) planDropped(ctx context.Context, conn connection, cursor string
 // newDroppedPlan names the shows that left the archives, because Silo does not
 // believe an empty list when it holds several drops. It would keep them, and warn
 // at every sync, so a list with nothing but such names is not called complete.
-func newDroppedPlan(shows []knownTitle, isComplete bool, previous droppedCheckpoint) droppedPlan {
-	dropped, finished := sortArchives(shows, previous.Finished)
+func newDroppedPlan(shows []knownTitle, isComplete bool, dates map[string]string, previous droppedCheckpoint) droppedPlan {
+	dropped, finished := sortArchives(shows, dates, previous.Finished)
 	var abandoned []string
 	for _, show := range dropped {
 		abandoned = append(abandoned, show.Key)
 	}
 	if !isComplete {
-		return droppedPlan{Left: dropped, Next: droppedCheckpoint{
-			Finished: withMissing(finished, previous.Finished), Abandoned: withMissing(abandoned, previous.Abandoned),
+		for key, date := range previous.Finished {
+			if _, isThere := finished[key]; !isThere && !slices.Contains(abandoned, key) {
+				finished[key] = date
+			}
+		}
+		return droppedPlan{Left: dropped, Dates: dates, Next: droppedCheckpoint{
+			Finished: finished, Abandoned: withMissing(abandoned, previous.Abandoned),
 		}}
 	}
 	gone := withMissing(abandoned, previous.Abandoned)[len(abandoned):]
@@ -106,6 +114,7 @@ func newDroppedPlan(shows []knownTitle, isComplete bool, previous droppedCheckpo
 		IsComplete: len(dropped) > 0 || len(gone) == 0,
 		Left:       dropped,
 		Gone:       gone,
+		Dates:      dates,
 	}
 	for _, key := range gone {
 		plan.Left = append(plan.Left, knownTitle{Key: key})
@@ -132,12 +141,18 @@ func droppedSince(date string) *pluginv1.WatchSyncRemoteListState {
 // sortArchives tells the archived shows that the member abandoned from those that
 // are, or were, finished. It leaves out a show without any ID that Silo knows,
 // which would make Silo doubt the whole list.
-func sortArchives(shows []knownTitle, wereFinished []string) (dropped []knownTitle, finished []string) {
+func sortArchives(shows []knownTitle, dates, wereFinished map[string]string) (dropped []knownTitle, finished map[string]string) {
+	finished = map[string]string{}
 	for _, show := range shows {
+		date := dates[show.Key]
+		before, wasFinished := wereFinished[show.Key]
+		isAgain := before != "" && date > before
 		switch {
 		case !show.Archived:
-		case isFinishedShow(show.Status, show.Remaining) || slices.Contains(wereFinished, show.Key):
-			finished = append(finished, show.Key)
+		case isFinishedShow(show.Status, show.Remaining):
+			finished[show.Key] = cmp.Or(date, before)
+		case wasFinished && !isAgain:
+			finished[show.Key] = cmp.Or(before, date)
 		case len(show.media().GetExternalIds()) > 0:
 			dropped = append(dropped, show)
 		}

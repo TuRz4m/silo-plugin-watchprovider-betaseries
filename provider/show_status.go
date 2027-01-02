@@ -12,25 +12,24 @@ var finalStatuses = []looseText{"Ended"}
 
 func isOver(status looseText) bool { return slices.Contains(finalStatuses, status) }
 
-// episodesLeft is how many episodes the member has not seen, if BetaSeries says
-// so. Its count ignores specials.
-type episodesLeft struct {
-	count   int
+// maybeInt is a number, if BetaSeries gives one.
+type maybeInt struct {
+	value   int
 	isKnown bool
 }
 
 // UnmarshalJSON accepts anything: what is not a number is not known, rather than 0.
-func (e *episodesLeft) UnmarshalJSON(data []byte) error {
-	count, err := strconv.Atoi(strings.Trim(string(data), `"`))
-	*e = episodesLeft{}
+func (e *maybeInt) UnmarshalJSON(data []byte) error {
+	value, err := strconv.Atoi(strings.Trim(string(data), `"`))
+	*e = maybeInt{}
 	if err == nil {
-		*e = episodesLeft{count: count, isKnown: true}
+		*e = maybeInt{value: value, isKnown: true}
 	}
 	return nil
 }
 
 // isFinishedShow reports whether the member has seen all of a show that will have
-// no new season.
-func isFinishedShow(status looseText, left episodesLeft) bool {
-	return isOver(status) && left.isKnown && left.count == 0
+// no new season. The count of those left ignores specials.
+func isFinishedShow(status looseText, left maybeInt) bool {
+	return isOver(status) && left.isKnown && left.value == 0
 }

@@ -13,8 +13,8 @@ var (
 	errUnknownShow       = reject("BetaSeries ne connaît pas cette série")
 	errMissingShowID     = reject("Cette série n'a ni identifiant TVDB ni identifiant IMDb")
 	errUnsupportedTitle  = reject("BetaSeries ne prend ce changement en charge que pour les films et les séries")
-	errDoubtfulList      = postpone("BetaSeries n'a pas donné la liste complète de vos titres, le retrait sera envoyé plus tard")
-	errUnidentifiedTitle = postpone("Ce titre n'a pas d'identifiant, le retrait sera envoyé à la prochaine synchronisation")
+	errDoubtfulList      = postpone("BetaSeries n'a pas donné la liste complète de vos titres, ce changement sera envoyé plus tard")
+	errUnidentifiedTitle = postpone("Ce titre n'a pas d'identifiant, ce changement sera envoyé à la prochaine synchronisation")
 )
 
 // titleList is a list of the member, and whether none is missing.
@@ -152,10 +152,10 @@ func (s *Server) findShowBy(ctx context.Context, conn connection, queries []url.
 				InAccount bool      `json:"in_account"`
 				Status    looseText `json:"status"`
 				User      struct {
-					Favorited bool         `json:"favorited"`
-					Archived  bool         `json:"archived"`
-					Last      string       `json:"last"`
-					Remaining episodesLeft `json:"remaining"`
+					Favorited bool     `json:"favorited"`
+					Archived  bool     `json:"archived"`
+					Last      string   `json:"last"`
+					Remaining maybeInt `json:"remaining"`
 				} `json:"user"`
 				Notes notes `json:"notes"`
 			} `json:"show"`

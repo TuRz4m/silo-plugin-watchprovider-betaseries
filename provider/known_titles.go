@@ -25,9 +25,9 @@ type knownTitle struct {
 	IsShow bool     `json:"show,omitempty"`
 	Note   note     `json:"note,omitempty"`
 	// What follows is for shows, and is not kept in page tokens.
-	Archived  bool         `json:"-"`
-	Status    looseText    `json:"-"`
-	Remaining episodesLeft `json:"-"`
+	Archived  bool      `json:"-"`
+	Status    looseText `json:"-"`
+	Remaining maybeInt  `json:"-"`
 }
 
 // id returns the BetaSeries ID.
@@ -101,8 +101,8 @@ func (s *Server) knownShows(ctx context.Context, conn connection, path string) (
 				showDetails
 				Status looseText `json:"status"`
 				User   struct {
-					Archived  bool         `json:"archived"`
-					Remaining episodesLeft `json:"remaining"`
+					Archived  bool     `json:"archived"`
+					Remaining maybeInt `json:"remaining"`
 				} `json:"user"`
 				Notes notes `json:"notes"`
 			} `json:"shows"`

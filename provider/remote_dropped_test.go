@@ -75,6 +75,37 @@ func TestARevivedShowIsNotAbandoned(t *testing.T) {
 	wantDropped(t, "archived again", got, "bs:show:1", "bs:show:2", "bs:show:3")
 }
 
+// Another server cannot tell why a show is archived, only when it was.
+func TestARevivedShowArchivedAgainIsAbandoned(t *testing.T) {
+	archivedAt := func(date string) map[string]any { return map[string]any{"type": "archive", "ref_id": 3, "date": date} }
+	first, second := archivedAt("2026-06-01 21:00:00"), archivedAt("2026-07-01 21:00:00")
+	for name, test := range map[string]struct {
+		before, now []map[string]any
+		want        bool
+	}{
+		"archived again":                {[]map[string]any{first}, []map[string]any{second, first}, true},
+		"same date":                     {[]map[string]any{first}, []map[string]any{first}, false},
+		"the date is now unknown":       {[]map[string]any{first}, nil, false},
+		"the first date was unknown":    {nil, []map[string]any{first}, false},
+		"archived again while finished": {[]map[string]any{second, first}, []map[string]any{second, first}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake, server := newArchives(t)
+			fake.events = test.before
+			_, last := syncDropped(t, server, "")
+			fake.shows[2].episodes = append(fake.shows[2].episodes, fakeWatch{id: 3900, season: 2, number: 1})
+			fake.events = test.now
+			for range 2 { // the memory of it lasts
+				var got []string
+				got, last = syncDropped(t, server, last.GetNextCursor())
+				if slices.Contains(got, "bs:show:3") != test.want {
+					t.Errorf("abandoned shows = %v, want the show 3: %v", got, test.want)
+				}
+			}
+		})
+	}
+}
+
 // Silo does not believe an empty list when it holds several drops: it would hide
 // these shows for good, with a warning at every sync.
 func TestShowsThatLeftTheArchivesAreNamed(t *testing.T) {
@@ -107,9 +138,9 @@ func TestShowsThatLeftTheArchivesAreNamed(t *testing.T) {
 
 func TestAnotherMemberStartsWithoutMemory(t *testing.T) {
 	_, server := newArchives(t)
-	got, _ := syncDropped(t, server, `{"member":1,"finished":["bs:show:1"],"abandoned":["bs:show:4"]}`)
+	got, _ := syncDropped(t, server, `{"member":1,"finished":{"bs:show:1":""},"abandoned":["bs:show:4"]}`)
 	wantDropped(t, "another member", got, "bs:show:1", "bs:show:2")
-	got, _ = syncDropped(t, server, `{"member":4242,"finished":["bs:show:1"]}`)
+	got, _ = syncDropped(t, server, `{"member":4242,"finished":{"bs:show:1":""}}`)
 	wantDropped(t, "same member", got, "bs:show:2")
 	got, _ = syncDropped(t, server, "not ours")
 	wantDropped(t, "unreadable cursor", got, "bs:show:1", "bs:show:2")
@@ -128,7 +159,7 @@ func TestNoArchiveIsReadByDefault(t *testing.T) {
 
 // Silo ends the drops that are missing from a complete list.
 func TestDoubtfulArchivesAreNotComplete(t *testing.T) {
-	const memory = `{"member":4242,"finished":["bs:show:3","bs:show:9"],"abandoned":["bs:show:1","bs:show:2","bs:show:8"]}`
+	const memory = `{"member":4242,"finished":{"bs:show:3":"2026-01-01 21:00:00","bs:show:9":""},"abandoned":["bs:show:1","bs:show:2","bs:show:8"]}`
 	for name, body := range map[string]string{
 		"a show is missing": "",
 		"no list":           `{}`,

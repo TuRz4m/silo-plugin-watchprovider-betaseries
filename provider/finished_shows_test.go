@@ -76,6 +76,9 @@ func TestAShowIsNotArchived(t *testing.T) {
 		"episodes with an error": {change: func(fake *fakeBetaSeries, _ *fakeShow) {
 			fake.reply("GET /shows/episodes", 200, `{"episodes":[{"id":7001,"season":1,"episode":1,"user":{"seen":true}}],"errors":[{"code":0}]}`)
 		}, sent: markOne},
+		"an odd season": {change: func(fake *fakeBetaSeries, _ *fakeShow) {
+			fake.reply("GET /shows/episodes", 200, `{"episodes":[{"season":1,"user":{"seen":true}},{"season":null,"user":{"seen":false}}],"errors":[]}`)
+		}, sent: markOne},
 		"old history": {settings: withSettings(settingArchiveFinished, settingSendOldHistory), event: old, sent: markOne},
 		"seen before": {change: func(_ *fakeBetaSeries, show *fakeShow) { show.episodes[2].seen = true }, want: noChange},
 		"a special": {change: func(_ *fakeBetaSeries, show *fakeShow) {
@@ -124,6 +127,18 @@ func TestARewatchDoesNotArchive(t *testing.T) {
 		if sent := writes(fake); sent != "POST /episodes/rewatch 7003" {
 			t.Errorf("archived before: %v, sent %q", isArchived, sent)
 		}
+	}
+}
+
+func TestAStatusMissingFromTheEpisodeIsReadFromTheShow(t *testing.T) {
+	fake, server, _ := newLastEpisode(t)
+	fake.replace("GET /episodes/display", `"status":"Ended"`, `"status":null`)
+	old := lastEpisode() // not recent, so only its status makes it worth a look
+	old.OccurredAt = timestamppb.New(connectedAt.Add(time.Minute))
+	server.now = func() time.Time { return connectedAt.Add(time.Hour) }
+	wantStatuses(t, applyAs(t, server, withSettings(settingArchiveFinished), old), applied)
+	if sent := writes(fake); sent != markOne+", "+archiveShow {
+		t.Errorf("sent %q", sent)
 	}
 }
 
