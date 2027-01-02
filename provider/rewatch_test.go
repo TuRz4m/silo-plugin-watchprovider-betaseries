@@ -383,3 +383,15 @@ func TestRewatchesWithoutReadableDatesAreLeftAlone(t *testing.T) {
 		wantStatuses(t, applyRewatches(t, server, playedAt(t, "1", "2", "2027-03-01 20:00:00")), want)
 	}
 }
+
+// For a single ID, BetaSeries answers with an episode instead of a list.
+func TestEpisodeIsReadAgainInEitherFormat(t *testing.T) {
+	fake, server := newRewatcher(t)
+	fake.intercept = func(route string, values url.Values, _ int) *answer {
+		if route != "GET /episodes/display" || !values.Has("id") {
+			return nil
+		}
+		return &answer{200, `{"episode":{"id":502,"thetvdb_id":2,"user":{"seen":true,"seen_date":"2027-02-01 21:00:00","rewatch":{"total":0,"dates":[]}}},"errors":[]}`}
+	}
+	wantStatuses(t, applyRewatches(t, server, playedAt(t, "1", "2", "2027-03-01 20:00:00")), applied)
+}
