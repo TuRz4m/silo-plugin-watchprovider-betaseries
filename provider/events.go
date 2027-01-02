@@ -19,6 +19,9 @@ const (
 	settingSkipSpecials   = "skip_specials"
 	settingRoundDown      = "round_ratings_down"
 	settingSendRewatches  = "send_rewatches"
+	// settingFollowArchives links the shows abandoned in Silo to the archives.
+	settingFollowArchives  = "follow_archives"
+	settingArchiveFinished = "archive_finished_shows"
 )
 
 var (
@@ -46,6 +49,24 @@ type batch struct {
 	// lists are those read to find titles to remove. Many removals may come at
 	// once, when the profile turns them on.
 	lists map[string]titleList
+
+	followArchives  bool // link the shows abandoned in Silo to the archives
+	archiveFinished bool // archive a show that is over once all of it is watched
+}
+
+func (s *Server) newBatch(conn connection, settings map[string]string) *batch {
+	return &batch{
+		conn:            conn,
+		oldHistory:      isOn(settings, settingSendOldHistory),
+		noSpecials:      isOn(settings, settingSkipSpecials),
+		roundDown:       isOn(settings, settingRoundDown),
+		rewatches:       isOn(settings, settingSendRewatches),
+		followArchives:  isOn(settings, settingFollowArchives),
+		archiveFinished: isOn(settings, settingArchiveFinished),
+		deadline:        s.now().Add(batchBudget),
+		marked:          map[string]bool{},
+		lists:           map[string]titleList{},
+	}
 }
 
 // ApplyEvents sends finished plays and changes to favorites, the watchlist and
@@ -63,17 +84,7 @@ func (s *Server) ApplyEvents(ctx context.Context, request *pluginv1.WatchSyncApp
 	}
 	ctx, cancel := context.WithTimeout(ctx, batchLimit)
 	defer cancel()
-	settings := request.GetContext().GetConnectionSettings()
-	current := &batch{
-		conn:       conn,
-		oldHistory: isOn(settings, settingSendOldHistory),
-		noSpecials: isOn(settings, settingSkipSpecials),
-		roundDown:  isOn(settings, settingRoundDown),
-		rewatches:  isOn(settings, settingSendRewatches),
-		deadline:   s.now().Add(batchBudget),
-		marked:     map[string]bool{},
-		lists:      map[string]titleList{},
-	}
+	current := s.newBatch(conn, request.GetContext().GetConnectionSettings())
 	if fault := s.prepare(ctx, current, request.GetEvents()); fault != nil {
 		return &pluginv1.WatchSyncApplyEventsResponse{Fault: fault}, nil
 	}
@@ -174,11 +185,23 @@ func (s *Server) senderOf(current *batch, event *pluginv1.WatchSyncEvent) (sende
 		return s.setRating, nil
 	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_REMOVE_RATING:
 		return s.removeRating, nil
+	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_MARK_DROPPED:
+		return onlyIf(current.followArchives, s.markDropped), nil
+	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_UNMARK_DROPPED:
+		return onlyIf(current.followArchives, s.unmarkDropped), nil
 	}
 	if isPlay, err := current.isFinishedPlay(event); err != nil || !isPlay {
 		return nil, err
 	}
 	return s.markWatched, nil
+}
+
+// onlyIf returns nil, for nothing to send, if a setting is off.
+func onlyIf(isOn bool, send sender) sender {
+	if !isOn {
+		return nil
+	}
+	return send
 }
 
 // outcome turns what happened to one event into its result.
