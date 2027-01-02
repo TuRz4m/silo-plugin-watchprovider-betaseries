@@ -1,6 +1,6 @@
 {
   "plugin_id": "turz4m.watchprovider.betaseries",
-  "version": "0.2.0",
+  "version": "0.3.0-beta.11",
   "checksum": "__CHECKSUM__",
   "silo_api_version": "v1",
   "supported_platforms": [
@@ -13,61 +13,193 @@
       "arch": "arm64"
     }
   ],
+  "metadata": {
+    "configuration_check": true
+  },
+  "global_config_schema": [
+    {
+      "key": "login",
+      "title": "Connexion des profils",
+      "json_schema": "{\"type\":\"object\",\"properties\":{\"method\":{\"type\":\"string\"},\"service_url\":{\"type\":\"string\"},\"api_key\":{\"type\":\"string\"},\"api_secret\":{\"type\":\"string\"}},\"additionalProperties\":false}",
+      "admin_form": {
+        "fields": [
+          {
+            "key": "method",
+            "label": "Connexion à BetaSeries",
+            "description": "Ce choix sert quand un profil se connecte, et pour lire les notes publiques des titres. Les profils déjà connectés le restent : vous n'avez pas à les reconnecter.",
+            "control": "ADMIN_FORM_CONTROL_SELECT",
+            "default_value": "service",
+            "options": [
+              {
+                "value": "service",
+                "label": "Service de connexion"
+              },
+              {
+                "value": "own_key",
+                "label": "Ma propre clé BetaSeries"
+              }
+            ]
+          },
+          {
+            "key": "service_url",
+            "label": "Adresse du service",
+            "description": "Laissez ce champ vide pour utiliser le service de l'auteur de l'extension, qui n'accepte pour l'instant que ses propres serveurs, ou indiquez l'adresse de votre propre service.",
+            "control": "ADMIN_FORM_CONTROL_TEXT",
+            "placeholder": "https://silo-sync.zzcraft.net",
+            "show_when": [
+              {
+                "field": "method",
+                "equals": [
+                  "service"
+                ]
+              }
+            ]
+          },
+          {
+            "key": "api_key",
+            "label": "Clé API",
+            "description": "Créez votre clé sur betaseries.com/compte/api.",
+            "control": "ADMIN_FORM_CONTROL_TEXT",
+            "show_when": [
+              {
+                "field": "method",
+                "equals": [
+                  "own_key"
+                ]
+              }
+            ]
+          },
+          {
+            "key": "api_secret",
+            "label": "Clé secrète",
+            "description": "Elle est affichée avec votre clé API. BetaSeries ne la vérifie qu'à la connexion d'un profil : le test ci-dessous ne contrôle que la clé API.",
+            "control": "ADMIN_FORM_CONTROL_PASSWORD",
+            "secret": true,
+            "show_when": [
+              {
+                "field": "method",
+                "equals": [
+                  "own_key"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
   "capabilities": [
     {
       "type": "watch_sync_provider.v1",
       "id": "betaseries",
       "display_name": "BetaSeries",
-      "description": "Marque comme vus sur BetaSeries les films et épisodes que vous regardez. L'URL du webhook se trouve sur https://www.betaseries.com/compte/plex / Marks the movies and episodes you watch as watched on BetaSeries. Find the webhook URL on that page.",
-      "config_schema": [
-        {
-          "key": "betaseries",
-          "title": "1. Votre compte BetaSeries / Your BetaSeries account",
-          "description": "Ouvrez https://www.betaseries.com/compte/plex : l'URL du webhook et le nom d'utilisateur Plex s'y trouvent. / Open that page: it shows both the webhook URL and the Plex username.",
-          "json_schema": "{\"type\":\"object\",\"properties\":{\"plex_username\":{\"type\":\"string\",\"maxLength\":100}},\"additionalProperties\":false}",
-          "admin_form": {
-            "fields": [
-              {
-                "key": "plex_username",
-                "label": "Nom d'utilisateur Plex / Plex username",
-                "description": "Identique à celui de la page BetaSeries. Laissez vide s'il est vide là-bas. Sinon, BetaSeries ignore vos visionnages sans prévenir. / Must match the one on the BetaSeries page. Leave it empty if it is empty there. Otherwise BetaSeries ignores your watches without warning.",
-                "control": "ADMIN_FORM_CONTROL_TEXT"
-              }
-            ]
-          }
-        },
-        {
-          "key": "webhook",
-          "title": "2. URL du webhook / Webhook URL",
-          "description": "Collez l'URL complète dans le champ « API key » juste en dessous (https://www.betaseries.com/plex/webhook?token=…). / Paste the full URL in the “API key” box just below.",
-          "json_schema": "{\"type\":\"object\",\"properties\":{}}"
-        }
-      ],
+      "description": "Synchronise avec BetaSeries, dans les deux sens, les films et épisodes que vous regardez, votre liste à voir, vos favoris et vos notes. Vous vous connectez à votre compte avec un code.",
       "watch_sync_provider": {
         "auth_methods": [
-          "WATCH_SYNC_AUTH_METHOD_API_KEY"
+          "WATCH_SYNC_AUTH_METHOD_DEVICE_CODE"
         ],
+        "import_watched": true,
+        "import_watchlist": true,
+        "export_watchlist": true,
+        "remove_watchlist": true,
+        "import_favorites": true,
+        "export_favorites": true,
+        "remove_favorites": true,
+        "import_ratings": true,
+        "export_ratings": true,
         "export_watched": true,
         "scrobble_playback": true,
         "supported_media_types": [
           "WATCH_SYNC_MEDIA_TYPE_MOVIE",
-          "WATCH_SYNC_MEDIA_TYPE_EPISODE"
+          "WATCH_SYNC_MEDIA_TYPE_EPISODE",
+          "WATCH_SYNC_MEDIA_TYPE_SERIES"
         ],
         "external_id_namespaces": [
           "tvdb",
           "imdb",
           "tmdb"
         ],
-        "max_batch_size": 50
+        "max_batch_size": 50,
+        "connection_settings": [
+          {
+            "key": "send_old_history",
+            "label": "Envoyer l'ancien historique",
+            "description": "Envoie aussi ce que vous avez vu dans Silo avant la connexion. Activez ce réglage juste après la connexion, avant la première synchronisation : ensuite, il faut déconnecter le profil et le reconnecter.",
+            "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
+            "default_value": false
+          },
+          {
+            "key": "request_missing_movies",
+            "label": "Demander les films absents de la bibliothèque",
+            "description": "Les films que vous ajoutez sur BetaSeries sont demandés dans Silo, si les demandes y sont activées. Sinon, seuls ceux de la bibliothèque rejoignent votre liste à voir.",
+            "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
+            "default_value": true
+          },
+          {
+            "key": "request_missing_shows",
+            "label": "Demander les séries absentes de la bibliothèque",
+            "description": "Les séries que vous ajoutez ou commencez sur BetaSeries sont demandées dans Silo, si les demandes y sont activées. Sinon, seules celles de la bibliothèque rejoignent votre liste à voir.",
+            "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
+            "default_value": true
+          },
+          {
+            "key": "skip_my_platforms",
+            "label": "Ne pas demander ce qui est sur mes plateformes",
+            "description": "Ignore les titres absents de la bibliothèque mais disponibles sur une plateforme que vous avez cochée sur BetaSeries. Ils sont demandés s'ils la quittent, ou si vous désactivez ce réglage.",
+            "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
+            "default_value": false
+          },
+          {
+            "key": "skip_specials",
+            "label": "Ignorer les épisodes spéciaux",
+            "description": "Les épisodes de la saison 0 que vous regardez ne sont ni envoyés à BetaSeries ni importés dans Silo. Ceux vus dans Silo pendant ce temps ne seront pas envoyés plus tard.",
+            "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
+            "default_value": false
+          },
+          {
+            "key": "round_ratings_down",
+            "label": "Arrondir les notes à l'inférieur",
+            "description": "BetaSeries note sur 5 sans demi-point. Votre 7/10 y devient 3/5, puis 6/10 dans Silo, au lieu de 4/5, puis 8/10.",
+            "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
+            "default_value": false
+          }
+        ]
+      }
+    },
+    {
+      "type": "metadata_provider.v1",
+      "id": "betaseries",
+      "display_name": "BetaSeries",
+      "description": "Donne la note moyenne des membres de BetaSeries aux films et séries de votre bibliothèque. Ne change rien d'autre à leurs métadonnées.",
+      "metadata": {
+        "lookup_provider_ids": [
+          "tmdb",
+          "imdb",
+          "tvdb"
+        ],
+        "default_enabled": false,
+        "bulk_lookup_limit": 2,
+        "default_priority": {
+          "movie": 9,
+          "series": 9
+        },
+        "rating_sources": [
+          {
+            "id": "betaseries",
+            "name": "BetaSeries",
+            "label": "BetaSeries",
+            "scale": 5
+          }
+        ]
       }
     }
   ],
   "category": "Watch Providers",
   "presentation": {
     "display_name": "BetaSeries",
-    "summary": "Marque comme vu sur BetaSeries ce que vous regardez dans Silo. / Marks what you watch in Silo as watched on BetaSeries.",
-    "description_markdown": "**Français** — Envoie à BetaSeries les films et épisodes que vous terminez ou marquez comme vus, grâce au webhook que BetaSeries propose pour Plex. Seuls les visionnages postérieurs à la connexion sont envoyés. Rien n'est importé depuis BetaSeries.\n\n**English** — Sends the movies and episodes you finish or mark as watched to BetaSeries, through the webhook it offers for Plex. Only watches made after connecting are sent. Nothing is imported from BetaSeries.",
-    "setup_markdown": "**Français**\n\n1. Ouvrez [la page Plex de votre compte BetaSeries](https://www.betaseries.com/compte/plex).\n2. Dans Silo, connectez BetaSeries depuis votre profil. Recopiez le **nom d'utilisateur Plex** tel qu'il apparaît sur cette page, ou laissez-le vide s'il est vide. Collez l'URL du webhook dans le champ **API key**.\n3. Terminez un épisode, puis vérifiez qu'il est marqué comme vu sur BetaSeries. BetaSeries ne signale ni une mauvaise URL ni un mauvais nom : c'est le seul moyen d'en être sûr.\n\n**English**\n\n1. Open [the Plex page of your BetaSeries account](https://www.betaseries.com/compte/plex).\n2. In Silo, connect BetaSeries from your profile. Copy the **Plex username** exactly as that page shows it, or leave it empty if it is empty there. Paste the webhook URL in the **API key** box.\n3. Finish an episode, then check that BetaSeries marks it as watched. BetaSeries reports neither a wrong URL nor a wrong username, so this is the only way to be sure.",
+    "summary": "Synchronise ce que vous regardez, votre liste à voir, vos favoris et vos notes avec BetaSeries.",
+    "description_markdown": "Synchronise Silo avec [BetaSeries](https://www.betaseries.com), dans un compte propre à chaque profil :\n\n- les films et épisodes que vous terminez ou marquez comme vus dans Silo sont marqués comme vus sur BetaSeries, avec leur date ;\n- ce que vous avez vu sur BetaSeries est importé dans Silo ;\n- les films et séries ajoutés à vos favoris d'un côté le sont aussi de l'autre. Les retraits suivent si vous activez **Synchroniser les retraits des favoris** ;\n- votre liste à voir correspond à vos films à voir et aux séries de votre compte BetaSeries, sauf celles archivées. Les ajouts passent dans les deux sens, et les retraits aussi si vous activez **Synchroniser les retraits de la liste à voir** ;\n- vos notes de films et de séries passent dans les deux sens. BetaSeries note sur 5 sans demi-point : un 7/10 y devient 4/5, puis 8/10 dans Silo, ou 3/5, puis 6/10 avec **Arrondir les notes à l'inférieur**.\n\nAffiche aussi la note moyenne des membres de BetaSeries sur les films et séries, une fois activée par un administrateur.",
+    "setup_markdown": "1. Dans Silo, ouvrez **Fournisseurs de suivi** dans les paramètres de votre profil et connectez **BetaSeries**. Un code s'affiche.\n2. Ouvrez [betaseries.com/device](https://www.betaseries.com/device), connectez-vous à votre compte et saisissez le code.\n3. Revenez dans Silo et confirmez.\n\nCe que vous avez vu dans Silo avant la connexion n'est pas envoyé. Pour l'envoyer, activez **Envoyer l'ancien historique** juste après la connexion, avant la première synchronisation.\n\nPar défaut, la connexion passe par le service de l'auteur de l'extension, qui n'accepte pour l'instant que ses propres serveurs. Un administrateur peut utiliser sa propre clé BetaSeries à la place, dans les paramètres de l'extension.\n\nPour afficher la note moyenne des membres, un administrateur active **BetaSeries** sous **Notes**, dans les paramètres **Bibliothèque et métadonnées** de Silo, et coche **betaseries** sous **Priorité des fournisseurs** dans les paramètres de chaque bibliothèque.",
     "homepage_url": "https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries",
     "source_url": "https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries",
     "support_url": "https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries/issues",

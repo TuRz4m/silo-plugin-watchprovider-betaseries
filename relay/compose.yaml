@@ -1,0 +1,32 @@
+services:
+  relay:
+    build:
+      context: ..
+      dockerfile: relay/Dockerfile
+    image: silo-betaseries-relay
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      # By default only this machine can connect, so visitors must come through
+      # your HTTPS proxy. See README.md before changing RELAY_HOST_IP in .env.
+      - "${RELAY_HOST_IP:-127.0.0.1}:8020:8020"
+    networks: [relay]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: 1m
+        max-file: "3"
+
+networks:
+  relay:
+    name: silo-relay
+    ipam:
+      config:
+        # Fixed, so that RELAY_TRUSTED_PROXIES in .env stays right.
+        - subnet: 172.30.77.0/24
+          gateway: 172.30.77.1

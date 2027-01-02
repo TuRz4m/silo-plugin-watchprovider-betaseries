@@ -8,39 +8,72 @@ import (
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
 )
 
-// batchBudget is how long a batch may keep starting requests. With the
-// 15-second request limit it stays under Silo's 2-minute call deadline.
-const batchBudget = 90 * time.Second
+const (
+	// batchBudget is how long a batch may keep starting events, and batchLimit
+	// when its last calls are cut off. Silo waits for two minutes.
+	batchBudget = 90 * time.Second
+	batchLimit  = 110 * time.Second
 
-var (
-	errBeforeConnection     = errors.New("Vu avant la connexion à BetaSeries, donc non envoyé / Watched before BetaSeries was connected, so not sent")
-	errUnsupportedOperation = errors.New("BetaSeries ne prend pas en charge ce changement / BetaSeries does not support this change")
+	// Switches of the connection, declared in manifest.json.
+	settingSendOldHistory = "send_old_history"
+	settingSkipSpecials   = "skip_specials"
+	settingRoundDown      = "round_ratings_down"
 )
 
-// maxOutages is how many requests in a row may fail to reach BetaSeries before
-// the batch stops. More than one, so a single item that always times out
-// cannot hold back the others.
+var (
+	errBeforeConnection     = reject("Vu avant la connexion à BetaSeries, et l'envoi de l'ancien historique est désactivé")
+	errUnsupportedOperation = reject("BetaSeries ne prend pas en charge ce changement")
+)
+
+// maxOutages is how many calls in a row may fail to reach BetaSeries before the
+// batch checks whether BetaSeries itself is down.
 const maxOutages = 2
 
 // batch is the progress of one ApplyEvents call.
 type batch struct {
-	conn     connection
-	deadline time.Time
-	outages  int                      // requests in a row that could not reach BetaSeries
-	paused   *pluginv1.WatchSyncFault // why the remaining events are not sent
+	conn       connection
+	oldHistory bool // send plays from before the connection
+	noSpecials bool // do not send season 0
+	roundDown  bool // round ratings down
+	deadline   time.Time
+	episodes   map[string]title         // the batch's episodes by TVDB ID, nil if the lookup failed
+	marked     map[string]bool          // titles marked by this batch
+	outages    int                      // calls in a row that could not reach BetaSeries
+	paused     *pluginv1.WatchSyncFault // why the remaining events are not sent
+	blocked    bool                     // paused by BetaSeries: it is down or asks to slow down
+	// lists are those read to find titles to remove. Many removals may come at
+	// once, when the profile turns them on.
+	lists map[string]titleList
 }
 
-// ApplyEvents sends finished plays to BetaSeries, in order.
+// ApplyEvents sends finished plays and changes to favorites, the watchlist and
+// ratings to BetaSeries, in order.
 //
 // Each RETRY result uses up one of the few attempts Silo gives an event. So
-// when every event has to wait, the whole batch fails instead: Silo then keeps
-// the events and their attempts, however long BetaSeries is down.
+// when BetaSeries is down, the whole batch fails instead: Silo then keeps the
+// events and their attempts, however long that lasts. But when BetaSeries works
+// and only these events fail, they must use up their attempts: Silo offers the
+// same batch again until it is settled, and the rest would wait forever.
 func (s *Server) ApplyEvents(ctx context.Context, request *pluginv1.WatchSyncApplyEventsRequest) (*pluginv1.WatchSyncApplyEventsResponse, error) {
 	conn, fault := readConnection(request.GetContext())
 	if fault != nil {
 		return &pluginv1.WatchSyncApplyEventsResponse{Fault: fault}, nil
 	}
-	current := &batch{conn: conn, deadline: s.now().Add(batchBudget)}
+	ctx, cancel := context.WithTimeout(ctx, batchLimit)
+	defer cancel()
+	settings := request.GetContext().GetConnectionSettings()
+	current := &batch{
+		conn:       conn,
+		oldHistory: isOn(settings, settingSendOldHistory),
+		noSpecials: isOn(settings, settingSkipSpecials),
+		roundDown:  isOn(settings, settingRoundDown),
+		deadline:   s.now().Add(batchBudget),
+		marked:     map[string]bool{},
+		lists:      map[string]titleList{},
+	}
+	if fault := s.prepare(ctx, current, request.GetEvents()); fault != nil {
+		return &pluginv1.WatchSyncApplyEventsResponse{Fault: fault}, nil
+	}
 	results := make([]*pluginv1.WatchSyncApplyResult, 0, len(request.GetEvents()))
 	for _, event := range request.GetEvents() {
 		result, batchFault := s.applyEvent(ctx, current, event)
@@ -49,79 +82,160 @@ func (s *Server) ApplyEvents(ctx context.Context, request *pluginv1.WatchSyncApp
 		}
 		results = append(results, result)
 	}
-	if fault := commonRetryFault(results); fault != nil {
+	if fault := s.outageFault(ctx, current, results); fault != nil {
 		return &pluginv1.WatchSyncApplyEventsResponse{Fault: fault}, nil
 	}
 	return &pluginv1.WatchSyncApplyEventsResponse{Results: results}, nil
 }
 
-// commonRetryFault returns the latest fault if every event must be retried,
-// and nil if any event was settled.
-func commonRetryFault(results []*pluginv1.WatchSyncApplyResult) *pluginv1.WatchSyncFault {
-	var latest *pluginv1.WatchSyncFault
+// isOn reads a switch that is off by default. Older versions of Silo send no
+// setting at all.
+func isOn(settings map[string]string, key string) bool { return settings[key] == "true" }
+
+// prepare looks up all the batch's episodes in one call. If that fails, they are
+// looked up one by one, in case one of them is the cause.
+func (s *Server) prepare(ctx context.Context, current *batch, events []*pluginv1.WatchSyncEvent) *pluginv1.WatchSyncFault {
+	var plays []*pluginv1.WatchSyncEvent
+	for _, event := range events {
+		if isPlay, err := current.isFinishedPlay(event); isPlay && err == nil {
+			plays = append(plays, event)
+		}
+	}
+	tvdbIDs := episodeTVDBIDs(plays)
+	if len(tvdbIDs) == 0 {
+		return nil
+	}
+	episodes, err := s.lookUpEpisodes(ctx, current.conn, tvdbIDs)
+	current.episodes = episodes
+	fault := s.noteFailure(ctx, current, err)
+	current.outages = 0 // one bad episode can fail this call, so it proves nothing
+	return fault
+}
+
+// outageFault returns a fault if no event was settled because of BetaSeries
+// itself.
+func (s *Server) outageFault(ctx context.Context, current *batch, results []*pluginv1.WatchSyncApplyResult) *pluginv1.WatchSyncFault {
 	for _, result := range results {
 		if result.GetStatus() != pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_RETRY {
 			return nil
 		}
-		latest = result.GetFault()
 	}
-	return latest
+	if current.blocked || len(results) == 0 {
+		return current.paused
+	}
+	if _, err := s.fetchMember(ctx, current.conn); err != nil {
+		return faultOf(err)
+	}
+	return nil
 }
 
-// applyEvent handles one event. It returns a fault only when BetaSeries
-// refuses the token, which concerns every event.
+// applyEvent handles one event. It returns a fault only when BetaSeries refuses
+// the connection, which concerns every event.
 func (s *Server) applyEvent(ctx context.Context, current *batch, event *pluginv1.WatchSyncEvent) (*pluginv1.WatchSyncApplyResult, *pluginv1.WatchSyncFault) {
-	isPlay, err := isFinishedPlay(event, current.conn.connectedAt)
+	send, err := s.senderOf(current, event)
 	if err != nil {
 		return rejectedResult(event, err), nil
 	}
-	if !isPlay {
+	if send == nil {
 		return newResult(event, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_NO_CHANGE, nil), nil
 	}
-	payload, err := buildPayload(event.GetMedia(), current.conn.username)
-	if err != nil {
-		return rejectedResult(event, err), nil
-	}
 	if current.paused == nil && !s.now().Before(current.deadline) {
-		current.paused = temporaryFault("BetaSeries répond lentement, la suite sera envoyée plus tard / BetaSeries is slow, the rest will be sent later")
+		current.paused = temporaryFault("BetaSeries répond lentement, la suite sera envoyée plus tard")
 	}
 	if current.paused != nil {
 		return retryResult(event, current.paused), nil
 	}
-	return current.record(event, s.client.send(ctx, current.conn.token, payload))
+	changed, err := send(ctx, current, event)
+	if fault := s.noteFailure(ctx, current, err); fault != nil {
+		return nil, fault
+	}
+	return outcome(event, changed, err), nil
 }
 
-// record turns the answer to one request into the event's result, and pauses
-// the batch when sending more is pointless.
-func (b *batch) record(event *pluginv1.WatchSyncEvent, sent delivery) (*pluginv1.WatchSyncApplyResult, *pluginv1.WatchSyncFault) {
-	if sent.outcome != outcomeUnavailable {
-		b.outages = 0
+// sender sends one event, and reports whether BetaSeries changed.
+type sender func(ctx context.Context, current *batch, event *pluginv1.WatchSyncEvent) (bool, error)
+
+// senderOf returns nil if there is nothing to send. An error means that the
+// event will never be sent.
+func (s *Server) senderOf(current *batch, event *pluginv1.WatchSyncEvent) (sender, error) {
+	switch event.GetOperation() {
+	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_ADD_FAVORITE:
+		return s.addFavorite, nil
+	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_REMOVE_FAVORITE:
+		return s.removeFavorite, nil
+	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_ADD_TO_WATCHLIST:
+		return s.addToWatchlist, nil
+	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_REMOVE_FROM_WATCHLIST:
+		return s.removeFromWatchlist, nil
+	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SET_RATING:
+		return s.setRating, nil
+	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_REMOVE_RATING:
+		return s.removeRating, nil
 	}
-	switch sent.outcome {
-	case outcomeSent:
-		return newResult(event, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_APPLIED, nil), nil
-	case outcomeRejected:
-		return rejectedResult(event, errors.New("BetaSeries a refusé cet élément / BetaSeries refused this item")), nil
-	case outcomeUnauthorized:
-		return nil, newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_INVALID_CREDENTIAL,
-			"BetaSeries refuse l'URL du webhook : reconnectez avec l'URL actuelle / BetaSeries refused the webhook URL: connect again with the current one")
-	case outcomeRateLimited:
-		b.paused = rateLimitedFault(sent.retryAfter)
-		return retryResult(event, b.paused), nil
-	case outcomeUnavailable:
-		fault := temporaryFault("BetaSeries est injoignable / BetaSeries cannot be reached")
-		if b.outages++; b.outages >= maxOutages {
-			b.paused = fault
-		}
-		return retryResult(event, fault), nil
+	if isPlay, err := current.isFinishedPlay(event); err != nil || !isPlay {
+		return nil, err
+	}
+	return s.markWatched, nil
+}
+
+// outcome turns what happened to one event into its result.
+func outcome(event *pluginv1.WatchSyncEvent, changed bool, err error) *pluginv1.WatchSyncApplyResult {
+	var refused rejection
+	var postponed postponement
+	switch {
+	case err == nil && changed:
+		return newResult(event, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_APPLIED, nil)
+	case err == nil:
+		return newResult(event, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_NO_CHANGE, nil)
+	case errors.As(err, &refused):
+		return rejectedResult(event, refused)
+	case errors.As(err, &postponed):
+		return retryResult(event, temporaryFault(postponed.Error()))
+	case asFailure(err).kind == failureNotFound:
+		return rejectedResult(event, reject("BetaSeries ne connaît pas ce titre"))
 	default:
-		return retryResult(event, temporaryFault("BetaSeries n'a pas pu traiter cet élément / BetaSeries could not process this item")), nil
+		return retryResult(event, faultOf(err))
 	}
+}
+
+// noteFailure stops the batch when calling BetaSeries again is pointless. It
+// returns a fault if the whole batch must fail.
+func (s *Server) noteFailure(ctx context.Context, current *batch, err error) *pluginv1.WatchSyncFault {
+	switch asFailure(err).kind {
+	case failureUnauthorized:
+		return faultOf(err)
+	case failureRateLimited:
+		current.paused, current.blocked = faultOf(err), true
+	case failureUnavailable:
+		if current.outages++; current.outages < maxOutages {
+			return nil
+		}
+		current.outages = 0
+		if _, err := s.fetchMember(ctx, current.conn); err != nil {
+			current.paused, current.blocked = faultOf(err), true
+		}
+	default:
+		current.outages = 0
+	}
+	return nil
 }
 
 // isFinishedPlay reports whether an event is a play to send. An error means
 // the event will never be sent.
-func isFinishedPlay(event *pluginv1.WatchSyncEvent, connectedAt time.Time) (bool, error) {
+func (b *batch) isFinishedPlay(event *pluginv1.WatchSyncEvent) (bool, error) {
+	isPlay, err := b.isPlayToSend(event)
+	// Refusing an ignored special would show an error each time one is played.
+	return isPlay && !(b.noSpecials && isSpecial(event.GetMedia())), err
+}
+
+// isSpecial needs the episode's number: without one, season 0 may only mean that
+// Silo does not know the season.
+func isSpecial(media *pluginv1.WatchSyncMedia) bool {
+	return media.GetMediaType() == pluginv1.WatchSyncMediaType_WATCH_SYNC_MEDIA_TYPE_EPISODE &&
+		media.GetSeasonNumber() == 0 && media.GetEpisodeNumber() > 0
+}
+
+func (b *batch) isPlayToSend(event *pluginv1.WatchSyncEvent) (bool, error) {
 	switch event.GetOperation() {
 	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SCROBBLE_STOP:
 		return event.GetCompleted(), nil
@@ -129,9 +243,9 @@ func isFinishedPlay(event *pluginv1.WatchSyncEvent, connectedAt time.Time) (bool
 		pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SCROBBLE_PAUSE:
 		return false, nil
 	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_MARK_WATCHED:
-		// On connecting, Silo offers the whole watch history. Only what was
-		// watched since then is wanted.
-		if event.GetOccurredAt() == nil || event.GetOccurredAt().AsTime().Before(connectedAt) {
+		// On connecting, Silo offers the whole watch history.
+		isOld := event.GetOccurredAt() == nil || event.GetOccurredAt().AsTime().Before(b.conn.connectedAt)
+		if isOld && !b.oldHistory {
 			return false, errBeforeConnection
 		}
 		return true, nil

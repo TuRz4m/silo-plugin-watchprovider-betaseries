@@ -18,3 +18,64 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test -race -cover ./...
+
+  relay:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: relay
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The image refuses to start without settings
+        run: |
+          touch .env
+          docker compose build
+          if docker run --rm silo-betaseries-relay > out.txt; then exit 1; fi
+          grep BETASERIES_CLIENT_ID out.txt
+      - name: The container is healthy and closed to strangers
+        run: |
+          cp .env.example .env
+          sed -i 's/^BETASERIES_CLIENT_ID=.*/&fake-key/; s/^BETASERIES_CLIENT_SECRET=.*/&fake-secret/; s/^RELAY_ALLOWED_IPS=.*/&192.0.2.1/' .env
+          docker compose up -d --wait --wait-timeout 60
+          check() {
+            want="$1"; shift
+            got="$(curl -s -o /dev/null -w '%{http_code}' "$@")"
+            echo "$got (expected $want): $*"
+            [ "$got" = "$want" ]
+          }
+          url=http://127.0.0.1:8020
+          check 200 "$url/healthz"
+          check 404 -X POST "$url/oauth/access_token"
+          check 403 -X POST "$url/v1/device"
+          check 403 -X POST -H 'X-Forwarded-For: 198.51.100.9' "$url/v1/device"
+          check 403 -X POST -H 'X-Forwarded-For: 198.51.100.9' "$url/v1/rating"
+          check 403 -X POST -H 'X-Forwarded-For: 192.0.2.1, 198.51.100.9' "$url/v1/device"
+          # The allowed address gets past the access list, to an invalid request.
+          check 400 -X POST -H 'X-Forwarded-For: 192.0.2.1' "$url/v1/token"
+          check 400 -X POST -H 'X-Forwarded-For: 192.0.2.1' "$url/v1/rating"
+          docker compose logs relay | tee logs.txt
+          grep -q 'client=198.51.100.9' logs.txt
+          if grep -qE 'fake-(key|secret)' logs.txt; then exit 1; fi
+      - name: A proxy in another Docker network is recognised
+        run: |
+          docker network create proxy
+          check() {
+            want="$1"; shift
+            got="$(docker run --rm --network proxy curlimages/curl:8.17.0 -s -o /dev/null -w '%{http_code}' -X POST "$@" "http://$host_ip:8020/v1/token")"
+            echo "$got (expected $want): $*"
+            [ "$got" = "$want" ]
+          }
+          # Docker's own address on the host, then the host's network address.
+          for host_ip in 172.17.0.1 "$(hostname -I | cut -d' ' -f1)"; do
+            echo "RELAY_HOST_IP=$host_ip"
+            sed -i "s/^RELAY_HOST_IP=.*/RELAY_HOST_IP=$host_ip/" .env
+            docker compose up -d --wait --wait-timeout 60
+            # 400 is past the access list, for an invalid request.
+            check 400 -H 'X-Forwarded-For: 192.0.2.1'
+            check 403 -H 'X-Forwarded-For: 198.51.100.9'
+            check 403 -H 'X-Forwarded-For: 192.0.2.1, 198.51.100.9'
+            check 403
+          done
+          docker compose logs relay

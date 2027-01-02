@@ -1,69 +1,80 @@
 package main
 
 import (
-	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
+	"github.com/Silo-Server/silo-plugin-sdk/pkg/pluginsdk/capability"
+	"github.com/Silo-Server/silo-plugin-sdk/pkg/pluginsdk/config"
 	"github.com/Silo-Server/silo-plugin-sdk/pkg/pluginsdk/manifest"
-
-	"github.com/TuRz4m/silo-plugin-watchprovider-betaseries/provider"
 )
 
+// loadCapability returns the capability that syncs profiles.
 func loadCapability(t *testing.T) *pluginv1.CapabilityDescriptor {
+	t.Helper()
+	return loadCapabilities(t)[0]
+}
+
+func loadCapabilities(t *testing.T) []*pluginv1.CapabilityDescriptor {
 	t.Helper()
 	m, err := manifest.Load(manifestJSON)
 	if err != nil {
 		t.Fatalf("manifest.json is invalid: %v", err)
 	}
-	if len(m.GetCapabilities()) != 1 {
-		t.Fatalf("got %d capabilities, want 1", len(m.GetCapabilities()))
+	if len(m.GetCapabilities()) != 2 {
+		t.Fatalf("got %d capabilities, want 2", len(m.GetCapabilities()))
 	}
-	return m.GetCapabilities()[0]
+	return m.GetCapabilities()
 }
 
-func TestManifestDeclaresOnlyWhatTheWebhookCanDo(t *testing.T) {
+// Silo drops what it does not understand here without a word.
+func TestPublicRatingsAreDeclared(t *testing.T) {
+	c := loadCapabilities(t)[1]
+	if c.GetType() != capability.MetadataProvider || c.GetId() != "betaseries" {
+		t.Fatalf("got %s %s", c.GetType(), c.GetId())
+	}
+	want := map[string]any{
+		"lookup_provider_ids": []any{"tmdb", "imdb", "tvdb"},
+		// Nothing is looked up, nor sent, until an administrator asks for it.
+		"default_enabled":   false,
+		"bulk_lookup_limit": 2.0,
+		"default_priority":  map[string]any{"movie": 9.0, "series": 9.0},
+		"rating_sources":    []any{map[string]any{"id": "betaseries", "name": "BetaSeries", "label": "BetaSeries", "scale": 5.0}},
+	}
+	if got := c.GetMetadata().AsMap(); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestManifestDeclaresOnlyWhatWorks(t *testing.T) {
 	d := loadCapability(t).GetWatchSyncProvider()
-	if !d.GetExportWatched() || !d.GetScrobblePlayback() {
-		t.Fatal("watched export and playback scrobbling must be on")
+	if !d.GetExportWatched() || !d.GetImportWatched() || !d.GetScrobblePlayback() {
+		t.Fatal("watched export and import and playback scrobbling must be on")
 	}
-	if d.GetExportUnwatched() || d.GetImportWatched() || d.GetImportProgress() || d.GetImportRatings() ||
-		d.GetExportRatings() || d.GetImportFavorites() || d.GetImportWatchlist() {
-		t.Fatal("the webhook can only mark items as watched")
+	if !d.GetImportFavorites() || !d.GetExportFavorites() || !d.GetRemoveFavorites() ||
+		!d.GetImportWatchlist() || !d.GetExportWatchlist() || !d.GetRemoveWatchlist() {
+		t.Fatal("favorites and the watchlist must be on, removals included")
 	}
-	if len(d.GetAuthMethods()) != 1 || d.GetAuthMethods()[0] != pluginv1.WatchSyncAuthMethod_WATCH_SYNC_AUTH_METHOD_API_KEY {
-		t.Fatalf("auth methods = %v, want API key only", d.GetAuthMethods())
+	if !d.GetImportRatings() || !d.GetExportRatings() {
+		t.Fatal("ratings must be on")
 	}
-}
-
-const plexPage = "https://www.betaseries.com/compte/plex"
-
-// Silo always shows its own "API key" box below the plugin's form blocks, and
-// its label cannot be changed. The last block must therefore introduce it.
-func TestFormLeadsToTheWebhookURLBox(t *testing.T) {
-	schemas := loadCapability(t).GetConfigSchema()
-	if len(schemas) != 2 {
-		t.Fatalf("got %d form blocks, want 2", len(schemas))
-	}
-	first, last := schemas[0], schemas[1]
-	if !strings.Contains(first.GetDescription(), plexPage) {
-		t.Fatalf("the first block does not link to %s", plexPage)
-	}
-	if !strings.Contains(last.GetTitle(), "URL") || !strings.Contains(last.GetDescription(), "API key") {
-		t.Fatalf("the last block does not introduce the API key box: %q %q", last.GetTitle(), last.GetDescription())
-	}
-	// An optional block without fields is shown but never sent to the plugin.
-	if last.GetRequired() || len(last.GetAdminForm().GetFields()) != 0 || last.GetJsonSchema() != `{"type":"object","properties":{}}` {
-		t.Fatal("the last block must only hold text")
+	if d.GetExportUnwatched() || d.GetImportProgress() || d.GetProvidesWatchlistOrder() || d.GetSyncDropped() {
+		t.Fatal("the manifest promises something the provider does not do")
 	}
 }
 
-func TestUsernameIsOptional(t *testing.T) {
-	schema := loadCapability(t).GetConfigSchema()[0]
-	if schema.GetRequired() || schema.GetAdminForm().GetFields()[0].GetRequired() || strings.Contains(schema.GetJsonSchema(), "required") {
-		t.Fatal("the Plex username must be optional")
+// Silo accepts one way to log in, and a form only with an API key.
+func TestLoginIsByDeviceCode(t *testing.T) {
+	c := loadCapability(t)
+	methods := c.GetWatchSyncProvider().GetAuthMethods()
+	if len(methods) != 1 || methods[0] != pluginv1.WatchSyncAuthMethod_WATCH_SYNC_AUTH_METHOD_DEVICE_CODE {
+		t.Fatalf("auth methods = %v, want device code only", methods)
+	}
+	if len(c.GetConfigSchema()) != 0 {
+		t.Fatal("a device login has no form")
 	}
 }
 
@@ -76,52 +87,88 @@ func containsWord(text string, words ...string) bool {
 	return false
 }
 
-// Silo has no translations for plugin texts, so each one holds both languages.
-func TestTextsAreInFrenchAndEnglish(t *testing.T) {
+func TestSettingsAndTheirDefaults(t *testing.T) {
+	want := map[string]bool{"send_old_history": false, "request_missing_movies": true, "request_missing_shows": true, "skip_my_platforms": false, "skip_specials": false, "round_ratings_down": false}
+	settings := loadCapability(t).GetWatchSyncProvider().GetConnectionSettings()
+	if len(settings) != len(want) {
+		t.Fatalf("%d settings, want %d", len(settings), len(want))
+	}
+	for _, setting := range settings {
+		if value, known := want[setting.GetKey()]; !known || setting.GetDefaultValue().GetBoolValue() != value ||
+			setting.GetType() != pluginv1.WatchSyncConnectionSettingType_WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN {
+			t.Errorf("%s is declared as %v", setting.GetKey(), setting)
+		}
+	}
+}
+
+func TestExtensionSettings(t *testing.T) {
+	m, err := manifest.Load(manifestJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !manifest.SupportsConfigurationCheck(m) {
+		t.Error("the settings cannot be checked")
+	}
+	if len(m.GetGlobalConfigSchema()) != 1 || m.GetGlobalConfigSchema()[0].GetRequired() {
+		t.Fatal("there must be one form, and profiles must be able to connect without it")
+	}
+	shownFor := map[string]string{"method": "", "service_url": "service", "api_key": "own_key", "api_secret": "own_key"}
+	fields := m.GetGlobalConfigSchema()[0].GetAdminForm().GetFields()
+	if len(fields) != len(shownFor) {
+		t.Fatalf("%d fields, want %d", len(fields), len(shownFor))
+	}
+	for _, field := range fields {
+		shown := ""
+		if when := field.GetShowWhen(); len(when) == 1 && when[0].GetField() == "method" {
+			shown = strings.Join(when[0].GetEquals(), ",")
+		}
+		if want, known := shownFor[field.GetKey()]; !known || shown != want || field.GetRequired() {
+			t.Errorf("%s is declared as %v", field.GetKey(), field)
+		}
+		// Silo encrypts and never shows again only what is declared secret.
+		if field.GetSecret() != (field.GetKey() == "api_secret") {
+			t.Errorf("%s: secret = %v", field.GetKey(), field.GetSecret())
+		}
+	}
+	for name, c := range map[string]struct {
+		value map[string]any
+		valid bool
+	}{
+		"untouched": {map[string]any{"method": "service"}, true},
+		"cleared":   {map[string]any{"method": "service", "service_url": ""}, true},
+		"own key":   {map[string]any{"method": "own_key", "api_key": "k", "api_secret": "s", "service_url": "https://a.example"}, true},
+		"unknown":   {map[string]any{"token": "x"}, false},
+	} {
+		if err := config.ValidateManifestGlobalValue(m, "login", c.value); (err == nil) != c.valid {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// The plugin is in French only, like the site it is for.
+func TestTextsAreInFrench(t *testing.T) {
 	m, err := manifest.Load(manifestJSON)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c, p := m.GetCapabilities()[0], m.GetPresentation()
 	texts := map[string]string{
-		"capability": c.GetDescription(), "summary": p.GetSummary(),
+		"capability": c.GetDescription(), "ratings": m.GetCapabilities()[1].GetDescription(), "summary": p.GetSummary(),
 		"description": p.GetDescriptionMarkdown(), "setup": p.GetSetupMarkdown(),
 	}
-	for _, schema := range c.GetConfigSchema() {
-		texts[schema.GetKey()] = schema.GetDescription()
-		for _, field := range schema.GetAdminForm().GetFields() {
-			texts[field.GetKey()] = field.GetDescription()
-		}
+	for _, setting := range c.GetWatchSyncProvider().GetConnectionSettings() {
+		texts[setting.GetKey()] = setting.GetDescription()
+	}
+	for _, field := range m.GetGlobalConfigSchema()[0].GetAdminForm().GetFields() {
+		texts[field.GetKey()] = field.GetDescription()
 	}
 	for name, text := range texts {
-		if !containsWord(text, "vous", "votre", "ouvrez", "collez", "laissez") {
-			t.Errorf("%s has no French text: %q", name, text)
-		}
-		if !containsWord(text, "the", "you", "your") {
-			t.Errorf("%s has no English text: %q", name, text)
+		if !containsWord(text, "vous", "votre") || containsWord(text, "the", "you", "your") {
+			t.Errorf("%s is not in French: %q", name, text)
 		}
 	}
-	if !strings.Contains(p.GetSetupMarkdown(), plexPage) {
-		t.Errorf("the setup guide does not link to %s", plexPage)
-	}
-}
-
-// Silo flattens form fields to "<schema key>.<field key>". This connects the
-// way Silo does, so a renamed field in manifest.json fails here.
-func TestConnectionFormMatchesTheProvider(t *testing.T) {
-	c := loadCapability(t)
-	values := map[string]string{}
-	for _, schema := range c.GetConfigSchema() {
-		for _, field := range schema.GetAdminForm().GetFields() {
-			values[schema.GetKey()+"."+field.GetKey()] = "PlexUser"
-		}
-	}
-	response, err := provider.NewServer().ExchangeAPIKey(context.Background(), &pluginv1.WatchSyncExchangeAPIKeyRequest{
-		CapabilityId:   c.GetId(),
-		ApiKey:         "https://www.betaseries.com/plex/webhook?token=0123456789abcdef0123456789abcdef",
-		ProviderConfig: &pluginv1.WatchSyncProviderConfig{Values: values},
-	})
-	if err != nil || response.GetFault() != nil {
-		t.Fatalf("connect failed: %v %v", err, response.GetFault())
+	// BetaSeries asks apps that use its API to credit it with a link.
+	if !strings.Contains(p.GetDescriptionMarkdown(), "https://www.betaseries.com") {
+		t.Error("the description does not link to BetaSeries")
 	}
 }
