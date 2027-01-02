@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 	"sync"
 	"time"
 
@@ -17,8 +16,8 @@ const (
 )
 
 // A plugin asks for at most 120 ratings a minute, and two servers may share an
-// address.
-var ratingLimits = limits{client: 300, total: 600}
+// address. Most answers come from memory, and lookupGate limits the others.
+var ratingLimits = limits{client: 250, total: 1200}
 
 // ratingAnswer is all that the relay tells about a title.
 type ratingAnswer struct {
@@ -42,7 +41,16 @@ func (s *server) rating(w http.ResponseWriter, r *http.Request) {
 		s.reply(w, http.StatusOK, answer)
 		return
 	}
+	leave, wait := s.gate.enter()
+	if leave == nil {
+		s.slowDown(w, wait)
+		return
+	}
+	defer leave()
 	rating, found, err := s.ratings.Lookup(r.Context(), query)
+	if r.Context().Err() != nil {
+		return // the caller left
+	}
 	if err != nil {
 		s.ratingFailed(w, err)
 		return
@@ -56,9 +64,9 @@ func (s *server) ratingFailed(w http.ResponseWriter, err error) {
 	var answer *betarating.Error
 	switch {
 	case errors.As(err, &answer) && answer.HTTPStatus == http.StatusTooManyRequests:
-		s.log.Warn("BetaSeries asks to slow down")
-		w.Header().Set("Retry-After", strconv.Itoa(int(limitWindow.Seconds())))
-		s.fail(w, http.StatusTooManyRequests, errorRateLimited)
+		wait := s.gate.pause(answer.RetryAfter)
+		s.log.Warn("BetaSeries asks to slow down, ratings are paused", "pause", wait.String())
+		s.slowDown(w, wait)
 	case errors.As(err, &answer) && answer.TitleOnly:
 		s.log.Warn("could not read the rating of a title", "error", err.Error())
 		s.fail(w, http.StatusBadGateway, errorTitleFailed)
@@ -67,8 +75,9 @@ func (s *server) ratingFailed(w http.ResponseWriter, err error) {
 	}
 }
 
-// ratingCache remembers answers, unknown titles included. Once full, it takes
-// new ones only as old ones expire, so strangers cannot make it grow.
+// ratingCache remembers answers, unknown titles included. Once full, it forgets
+// the expired ones, or else any one, so strangers can neither make it grow nor
+// keep new titles out.
 type ratingCache struct {
 	size     int
 	lifetime time.Duration
@@ -107,8 +116,11 @@ func (c *ratingCache) put(query betarating.Query, answer ratingAnswer) {
 				delete(c.entries, key)
 			}
 		}
-		if len(c.entries) >= c.size {
-			return
+		for key := range c.entries {
+			if len(c.entries) < c.size {
+				break
+			}
+			delete(c.entries, key)
 		}
 	}
 	c.entries[query] = cachedRating{answer: answer, expires: now.Add(c.lifetime)}

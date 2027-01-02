@@ -4,5 +4,6 @@
 !go.sum
 !cmd/relay/*.go
 !internal/betalogin/*.go
+!internal/betarating/*.go
 !relay/*.go
 **/*_test.go

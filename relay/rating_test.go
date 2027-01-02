@@ -71,7 +71,11 @@ func TestRatingFailuresStayGenericAndPrivate(t *testing.T) {
 				}
 				wantPrivate(t, relay, recorder.Body.String(), recorder.Header())
 			}
-			if len(*relay.paths) != 2 {
+			calls := 2
+			if c.want == 429 { // the relay stops asking
+				calls = 1
+			}
+			if len(*relay.paths) != calls {
 				t.Errorf("called %v", *relay.paths)
 			}
 		})
@@ -151,16 +155,24 @@ func TestRatingCacheForgetsAndStaysSmall(t *testing.T) {
 	cache.put(query("1"), ratingAnswer{Found: true, Mean: 4, Votes: 2})
 	now = now.Add(30 * time.Minute)
 	cache.put(query("2"), ratingAnswer{})
-	cache.put(query("3"), ratingAnswer{})
-	if got, _ := cache.get(query("1")); got.Mean != 4 || !known("2") || known("3") || len(cache.entries) != 2 {
-		t.Fatalf("a full cache keeps what it has: %v", cache.entries)
+	if got, _ := cache.get(query("1")); got.Mean != 4 || !known("2") {
+		t.Fatalf("entries = %v", cache.entries)
 	}
 	now = now.Add(30 * time.Minute)
 	if known("1") || !known("2") {
 		t.Fatal("an answer lasts one hour")
 	}
 	cache.put(query("3"), ratingAnswer{})
-	if !known("3") || len(cache.entries) != 2 {
-		t.Fatalf("an old answer must make room: %v", cache.entries)
+	if !known("2") || !known("3") || len(cache.entries) != 2 {
+		t.Fatalf("an old answer must make room first: %v", cache.entries)
+	}
+	// Otherwise one caller could fill the cache and make it useless for a day.
+	cache.put(query("4"), ratingAnswer{})
+	if !known("4") || len(cache.entries) != 2 {
+		t.Fatalf("a full cache must take a new answer: %v", cache.entries)
+	}
+	cache.put(query("4"), ratingAnswer{Found: true})
+	if got, _ := cache.get(query("4")); !got.Found || len(cache.entries) != 2 {
+		t.Fatalf("a known title must be updated in place: %v", cache.entries)
 	}
 }

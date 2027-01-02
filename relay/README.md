@@ -2,7 +2,7 @@
 
 Pour connecter un compte, BetaSeries exige la clé secrète de l'application, qui ne peut pas figurer dans une extension publique. Ce petit service garde la clé sur un seul serveur et fait les deux appels qui en ont besoin. Il donne aussi la note moyenne d'un film ou d'une série, sans dévoiler la clé API. Pour le reste, l'extension parle directement à BetaSeries.
 
-Le service n'écrit rien sur le disque. Il garde les notes 24 heures en mémoire, pour 10 000 titres au plus, sans savoir qui les a demandées. Il n'écrit jamais dans ses journaux la clé secrète, un code de connexion, un jeton ou les titres demandés.
+Le service n'écrit rien sur le disque. Il garde les notes 24 heures en mémoire, pour 10 000 titres au plus, sans retenir qui les a demandées. Il n'écrit jamais dans ses journaux la clé secrète, un code de connexion, un jeton ou les titres demandés.
 
 | Route | Rôle |
 |---|---|
@@ -93,7 +93,15 @@ docker compose logs relay    # sur le serveur du service
 
 Après avoir modifié `.env`, relancez `docker compose up -d`. Pour ouvrir le service à tous, mettez `RELAY_ALLOWED_IPS=*`.
 
-Chaque adresse peut commencer 5 connexions et demander 300 notes par minute, et toutes les adresses réunies 60 connexions et 600 notes. Les deux limites sont séparées : demander des notes n'empêche personne de se connecter.
+Chaque adresse peut commencer 5 connexions et demander 250 notes par minute, et toutes les adresses réunies 60 connexions et 1 200 notes.
+
+Les notes et les connexions utilisent la même clé BetaSeries. Pour que les notes ne gênent pas les connexions :
+
+- elles ont leurs propres limites ;
+- au plus 400 par minute sont demandées à BetaSeries, les autres doivent déjà être en mémoire ;
+- si BetaSeries demande de ralentir, le service ne lui demande plus de notes pendant le temps indiqué, une heure au plus.
+
+BetaSeries ne publie pas ses propres limites. Avant d'ouvrir le service à tous, parlez-lui de cet usage.
 
 ## Réglages
 

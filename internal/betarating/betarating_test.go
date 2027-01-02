@@ -3,6 +3,7 @@ package betarating
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -166,5 +167,22 @@ func TestUnreachable(t *testing.T) {
 				t.Fatalf("err = %v", err)
 			}
 		})
+	}
+}
+
+// The relay can be anyone's, so what it says is checked too.
+func TestImplausibleRatings(t *testing.T) {
+	for _, rating := range []Rating{
+		{Mean: 4, Votes: 0}, {Mean: 4, Votes: -1}, {Mean: 4, Votes: 1 << 62},
+		{Mean: 0, Votes: 5}, {Mean: 1e-300, Votes: 5}, {Mean: 5.1, Votes: 5}, {Mean: math.NaN(), Votes: 5},
+	} {
+		if rating.Valid() {
+			t.Errorf("%+v is valid", rating)
+		}
+	}
+	for _, rating := range []Rating{{Mean: 5, Votes: 1}, {Mean: 0.5, Votes: 3}, {Mean: 4.7, Votes: 14171}} {
+		if !rating.Valid() {
+			t.Errorf("%+v is not valid", rating)
+		}
 	}
 }

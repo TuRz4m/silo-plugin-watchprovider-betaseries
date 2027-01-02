@@ -48,6 +48,7 @@ type server struct {
 	login   *betalogin.Client
 	ratings *betarating.Client
 	cache   *ratingCache
+	gate    *lookupGate
 	// clientID is the app's public key, which the plugin needs for every call.
 	clientID string
 	log      *slog.Logger
@@ -69,6 +70,7 @@ func newHandler(config Config, log *slog.Logger, baseURL string) http.Handler {
 			Key: config.ClientID, UserAgent: userAgent, BaseURL: baseURL,
 		}),
 		cache:    newRatingCache(maxCachedRatings, ratingLifetime, time.Now),
+		gate:     newLookupGate(maxLookups, lookupsPerMinute, time.Now),
 		clientID: config.ClientID, log: log,
 	}
 	mux := http.NewServeMux()
@@ -108,8 +110,7 @@ func (s *server) guard(limits *limiter, next http.HandlerFunc) http.Handler {
 			return
 		}
 		if allowed, wait := limits.allow(client); !allowed {
-			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
-			s.fail(w, http.StatusTooManyRequests, errorRateLimited)
+			s.slowDown(w, wait)
 			return
 		}
 		next(w, r)
@@ -182,6 +183,12 @@ func decodeOnly(decoder *json.Decoder, out any) error {
 func (s *server) upstreamFailed(w http.ResponseWriter, message string, err error) {
 	s.log.Error(message, "error", err.Error())
 	s.fail(w, http.StatusBadGateway, errorUpstream)
+}
+
+// slowDown says when to try again.
+func (s *server) slowDown(w http.ResponseWriter, wait time.Duration) {
+	w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
+	s.fail(w, http.StatusTooManyRequests, errorRateLimited)
 }
 
 func (s *server) fail(w http.ResponseWriter, status int, code string) {

@@ -21,11 +21,15 @@ import (
 const (
 	defaultBaseURL = "https://api.betaseries.com"
 	apiVersion     = "3.0"
-	timeout        = 15 * time.Second
+	// A title can take two calls, and Silo waits 30 seconds.
+	timeout        = 10 * time.Second
 	maxAnswerBytes = 4 << 20
 
-	// MaxMean is the best rating.
-	MaxMean = 5
+	// MaxMean is the best rating. Members give at least one star, so a mean close
+	// to 0 is an error, as is an absurd number of votes.
+	MaxMean  = 5
+	minMean  = 0.1
+	maxVotes = 1_000_000_000
 
 	// CodeBadKey is the code of an Error when BetaSeries does not know the key.
 	CodeBadKey   = 1001
@@ -95,7 +99,9 @@ type Rating struct {
 }
 
 // Valid reports whether somebody rated the title, on the expected scale.
-func (r Rating) Valid() bool { return r.Mean > 0 && r.Mean <= MaxMean && r.Votes > 0 }
+func (r Rating) Valid() bool {
+	return r.Mean >= minMean && r.Mean <= MaxMean && r.Votes > 0 && r.Votes <= maxVotes
+}
 
 // Options are the app's key and how to call BetaSeries.
 type Options struct {
