@@ -2,7 +2,7 @@
 
 Une extension [Silo](https://github.com/Silo-Server/silo-server) qui synchronise chaque profil avec son compte [BetaSeries](https://www.betaseries.com).
 
-> **Version 0.3.0, en test.** La connexion passe par un petit service qui, pour l'instant, n'accepte que le serveur Silo de l'auteur. La version publique reste la [0.2.0](https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries/tree/v0.2.0), qui utilise le webhook Plex de BetaSeries.
+> **Version 0.3.0, en test.** La connexion passe par un petit service qui, pour l'instant, n'accepte que les serveurs Silo de l'auteur. Sur un autre serveur, utilisez [votre propre clé BetaSeries](#utiliser-votre-propre-clé). La version publique reste la [0.2.0](https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries/tree/v0.2.0), qui utilise le webhook Plex de BetaSeries.
 
 ## Ce qui est synchronisé
 
@@ -24,8 +24,9 @@ La synchronisation a lieu toutes les heures. Ce que vous terminez, ajoutez ou no
 - **Titres retirés de la liste à voir :** activez **Synchroniser les retraits de la liste à voir** pour qu'un retrait passe de l'autre côté. Ce réglage est désactivé par défaut : sans lui, une série ou un film supprimé de BetaSeries y est remis par Silo à la synchronisation suivante, et un titre retiré dans Silo reste sur BetaSeries. L'activer plus tard envoie aussi les retraits déjà faits dans Silo. Avec lui, retirer un titre dans Silo ne fait rien perdre d'autre sur BetaSeries :
   - une série jamais commencée quitte votre compte ; une série commencée ou favorite est archivée, avec sa progression ;
   - un film à voir quitte votre compte, sauf s'il est favori ; un film vu reste vu.
-- **Notes :** BetaSeries note sur 5, sans demi-point. Un 7/10 dans Silo devient 4/5 sur BetaSeries, puis 8/10 dans Silo à la synchronisation suivante. Si un titre a une note différente de chaque côté, à la première synchronisation par exemple, celle de Silo remplace celle de BetaSeries. BetaSeries n'accepte de note que pour les titres de votre compte : les autres attendent, avec un avertissement.
+- **Notes :** BetaSeries note sur 5, sans demi-point. Un 7/10 dans Silo devient 4/5 sur BetaSeries, puis 8/10 dans Silo à la synchronisation suivante. Avec l'option **Arrondir les notes à l'inférieur**, il devient 3/5, puis 6/10 ; un 1/10 reste 1/5. Changer cette option ne modifie pas les notes déjà envoyées. Si un titre a une note différente de chaque côté, à la première synchronisation par exemple, celle de Silo remplace celle de BetaSeries. BetaSeries n'accepte de note que pour les titres de votre compte : les autres attendent, avec un avertissement.
 - **Notes retirées :** retirer la note d'une série passe dans les deux sens. Pour un film, BetaSeries garde la note malgré la demande : elle reste retirée dans Silo, avec un avertissement à chaque synchronisation. Une note impaire retirée moins d'une heure après avoir été donnée peut revenir, arrondie : retirez-la à nouveau.
+- **Épisodes spéciaux :** ceux de la saison 0 sont synchronisés comme les autres. L'option **Ignorer les épisodes spéciaux** les laisse de côté dans les deux sens, sans toucher à ceux déjà synchronisés. Si vous la désactivez plus tard, ceux vus sur BetaSeries sont importés, mais ceux vus dans Silo entre-temps ne sont pas envoyés.
 - **Visionnages sans date :** Silo ne peut pas les importer.
 - **Marquer comme non vu :** Silo ne le transmet pas, rien ne change donc sur BetaSeries.
 - **Position de lecture :** BetaSeries ne l'enregistre pas. Le réglage **Importer la progression en pause** de Silo n'a donc aucun effet.
@@ -43,6 +44,20 @@ Il faut un accès administrateur à Silo, sous Linux (x86-64 ou ARM64), avec ou 
 2. Installez **BetaSeries (beta)** depuis le même onglet. Silo l'affiche comme non signée, ce qui est normal pour une extension tierce.
 
 Les nouvelles versions de test arrivent par le même catalogue. La version de test s'installe à côté de la version publique : ne connectez pas un même profil aux deux, ses visionnages seraient envoyés deux fois.
+
+## Utiliser votre propre clé
+
+Par défaut, les profils se connectent grâce au [service de connexion](#le-service-de-connexion) de l'auteur. Vous pouvez vous en passer avec votre propre clé BetaSeries :
+
+1. Créez une clé sur [betaseries.com/compte/api](https://www.betaseries.com/compte/api), pour un projet personnel. Choisissez un nom sans « BetaSeries », que les conditions du site interdisent, et laissez l'adresse de retour (callback) vide. Vous obtenez une clé API et une clé secrète : il faut les deux.
+2. Dans l'administration de Silo, ouvrez les paramètres de l'extension. Sous **Connexion à BetaSeries**, choisissez **Ma propre clé BetaSeries** et collez les deux clés.
+3. Cliquez sur **Tester la connexion**, puis enregistrez. Le test contrôle la clé API. BetaSeries ne vérifie la clé secrète qu'à la connexion d'un profil : si elle est fausse, cette connexion échoue.
+
+Silo chiffre la clé secrète et ne l'affiche plus. L'extension ne l'envoie qu'à BetaSeries.
+
+Si vous hébergez [votre propre service](relay/README.md), gardez **Service de connexion** et indiquez son adresse. Elle doit commencer par `https://`, sauf sur votre réseau local.
+
+Ces réglages ne servent qu'au moment où un profil se connecte. Un profil déjà connecté garde la clé avec laquelle il s'est connecté : ne la supprimez pas de BetaSeries tant qu'il s'en sert.
 
 ## Connecter un profil
 
@@ -95,10 +110,11 @@ Un visionnage envoyé par la 0.2.0 peut apparaître deux fois dans l'historique 
 - **Il manque une demande :** le titre doit avoir un identifiant TMDB sur BetaSeries.
 - **Un retrait de la liste à voir ne passe pas de l'autre côté :** Silo et BetaSeries doivent avoir le même identifiant IMDb pour ce titre. Sinon, retirez-le des deux côtés.
 - **« BetaSeries refuse cette connexion » :** déconnectez le profil, puis reconnectez-le. Pour ne pas perdre ce que vous avez vu entre-temps, activez aussitôt **Envoyer l'ancien historique** : ce qui est déjà vu sur BetaSeries n'est pas modifié.
-- **« Le service de connexion est privé » :** voir l'avertissement en haut de cette page.
+- **« Le service de connexion est privé » :** ce service n'accepte pas votre serveur. Utilisez [votre propre clé](#utiliser-votre-propre-clé).
+- **Un profil n'arrive pas à se connecter :** un administrateur peut cliquer sur **Tester la connexion** dans les paramètres de l'extension pour en voir la raison. Avec votre propre clé, vérifiez aussi la clé secrète, que ce test ne contrôle pas.
 
 ## Le service de connexion
 
-BetaSeries exige une clé secrète pour connecter un compte. Elle ne peut pas figurer dans une extension publique : un petit service, dans [relay/](relay/README.md), la garde et ne sert qu'à la connexion. Il n'enregistre rien. Ensuite, l'extension parle directement à BetaSeries.
+BetaSeries exige une clé secrète pour connecter un compte. Elle ne peut pas figurer dans une extension publique : un petit service, dans [relay/](relay/README.md), la garde et ne sert qu'à la connexion. Il n'enregistre rien. Si vous utilisez [votre propre clé](#utiliser-votre-propre-clé), il n'est jamais appelé. Ensuite, l'extension parle directement à BetaSeries.
 
 Données fournies par [BetaSeries](https://www.betaseries.com). Sous licence [MIT](LICENSE). Projet indépendant de BetaSeries et de Silo.

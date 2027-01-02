@@ -90,12 +90,33 @@ func TestRatingsAreSent(t *testing.T) {
 	}
 }
 
-func TestRatingsAreHalvedAndRoundedUp(t *testing.T) {
-	for rating, want := range map[int32]string{1: "1", 2: "1", 3: "2", 7: "4", 8: "4", 9: "5", 10: "5"} {
-		fake, server := newAccount(t)
-		apply(t, server, ratingEvent(seriesType, "bs:show:1", rating))
-		if got := fake.received("POST /shows/note")[0].values.Get("note"); got != want {
-			t.Errorf("%d is sent as %s, want %s", rating, got, want)
+func TestRatingsAreHalvedAndRounded(t *testing.T) {
+	up := []string{"1", "1", "2", "2", "3", "3", "4", "4", "5", "5"}
+	down := []string{"1", "1", "1", "2", "2", "3", "3", "4", "4", "5"}
+	for name, c := range map[string]struct {
+		context *pluginv1.WatchSyncAuthenticatedContext
+		want    []string
+	}{"up": {authContext(), up}, "down": {withSetting(settingRoundDown), down}} {
+		for i, want := range c.want {
+			fake, server := newAccount(t)
+			applyAs(t, server, c.context, ratingEvent(seriesType, "bs:show:1", int32(i+1)))
+			if got := fake.received("POST /shows/note")[0].values.Get("note"); got != want {
+				t.Errorf("rounded %s, %d is sent as %s, want %s", name, i+1, got, want)
+			}
+		}
+	}
+}
+
+// A rating that comes back from BetaSeries is even. Whatever the rounding is, it
+// must be sent as the same note, or two Silo servers would answer each other
+// forever.
+func TestRatingsThatComeBackChangeNothing(t *testing.T) {
+	for note := 1; note <= 5; note++ {
+		for _, context := range []*pluginv1.WatchSyncAuthenticatedContext{authContext(), withSetting(settingRoundDown)} {
+			fake, server := newAccount(t)
+			fake.shows[0].note = note
+			items, _, _ := syncKind(t, server, ratingKind, "", 50)
+			wantStatuses(t, applyAs(t, server, context, ratingEvent(seriesType, "bs:show:1", items[0].GetRating().GetRating())), noChange)
 		}
 	}
 }

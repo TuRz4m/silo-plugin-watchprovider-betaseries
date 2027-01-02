@@ -32,7 +32,8 @@ type checkpoint struct {
 	MemberID   int            `json:"member"`
 	FullReadAt time.Time      `json:"full_read_at"`
 	Movies     string         `json:"movies"`
-	Shows      map[int]string `json:"shows"` // fingerprints by show ID
+	Shows      map[int]string `json:"shows"`                 // fingerprints by show ID
+	NoSpecials bool           `json:"no_specials,omitempty"` // season 0 was ignored
 }
 
 // readPlan is the page token: what is left to read, and the cursor to return at
@@ -156,7 +157,9 @@ func (s *Server) nextPage(ctx context.Context, conn connection, request *pluginv
 	// token as if nothing was watched.
 	account, err := s.fetchMember(ctx, conn)
 	if err == nil && isFirst {
-		plan, err = s.planRead(ctx, conn, s.previousCheckpoint(request.GetCursor(), account.ID))
+		plan, err = s.planRead(ctx, conn, s.previousCheckpoint(request.GetCursor(), checkpoint{
+			MemberID: account.ID, NoSpecials: isOn(request.GetContext().GetConnectionSettings(), settingSkipSpecials),
+		}))
 	}
 	var items []*pluginv1.WatchSyncRemoteState
 	if err == nil {
@@ -179,14 +182,17 @@ func pageSize(request *pluginv1.WatchSyncListRemoteStateRequest) int {
 	return defaultPageSize
 }
 
-// previousCheckpoint returns an empty checkpoint when everything must be read.
-func (s *Server) previousCheckpoint(cursor string, memberID int) checkpoint {
+// previousCheckpoint returns an empty checkpoint when everything must be read: for
+// another member, once in a while, or to find the specials ignored until now.
+func (s *Server) previousCheckpoint(cursor string, wanted checkpoint) checkpoint {
 	var previous checkpoint
 	err := json.Unmarshal([]byte(cursor), &previous)
 	age := s.now().Sub(previous.FullReadAt)
-	if err != nil || previous.MemberID != memberID || age < 0 || age >= fullReadEvery {
-		return checkpoint{MemberID: memberID, FullReadAt: s.now().UTC()}
+	if err != nil || previous.MemberID != wanted.MemberID || age < 0 || age >= fullReadEvery || (previous.NoSpecials && !wanted.NoSpecials) {
+		wanted.FullReadAt = s.now().UTC()
+		return wanted
 	}
+	previous.NoSpecials = wanted.NoSpecials
 	return previous
 }
 
@@ -201,7 +207,7 @@ func (s *Server) planRead(ctx context.Context, conn connection, previous checkpo
 		return readPlan{}, err
 	}
 	plan := readPlan{StartedAt: s.now().UTC(), Next: checkpoint{
-		MemberID: previous.MemberID, FullReadAt: previous.FullReadAt,
+		MemberID: previous.MemberID, FullReadAt: previous.FullReadAt, NoSpecials: previous.NoSpecials,
 		Movies: movies.fingerprint(), Shows: make(map[int]string, len(shows.shows)),
 	}}
 	for _, show := range shows.shows {

@@ -14,13 +14,15 @@ const (
 	batchBudget = 90 * time.Second
 	batchLimit  = 110 * time.Second
 
-	// settingSendOldHistory is a switch of the connection, declared in
-	// manifest.json.
+	// Switches of the connection, declared in manifest.json.
 	settingSendOldHistory = "send_old_history"
+	settingSkipSpecials   = "skip_specials"
+	settingRoundDown      = "round_ratings_down"
 )
 
 var (
 	errBeforeConnection     = reject("Vu avant la connexion à BetaSeries, et l'envoi de l'ancien historique est désactivé")
+	errIgnoredSpecial       = reject("Épisode spécial, et ce profil les ignore")
 	errUnsupportedOperation = reject("BetaSeries ne prend pas en charge ce changement")
 )
 
@@ -32,6 +34,8 @@ const maxOutages = 2
 type batch struct {
 	conn       connection
 	oldHistory bool // send plays from before the connection
+	noSpecials bool // do not send season 0
+	roundDown  bool // round ratings down
 	deadline   time.Time
 	episodes   map[string]title         // the batch's episodes by TVDB ID, nil if the lookup failed
 	marked     map[string]bool          // titles marked by this batch
@@ -58,9 +62,12 @@ func (s *Server) ApplyEvents(ctx context.Context, request *pluginv1.WatchSyncApp
 	}
 	ctx, cancel := context.WithTimeout(ctx, batchLimit)
 	defer cancel()
+	settings := request.GetContext().GetConnectionSettings()
 	current := &batch{
 		conn:       conn,
-		oldHistory: request.GetContext().GetConnectionSettings()[settingSendOldHistory] == "true",
+		oldHistory: isOn(settings, settingSendOldHistory),
+		noSpecials: isOn(settings, settingSkipSpecials),
+		roundDown:  isOn(settings, settingRoundDown),
 		deadline:   s.now().Add(batchBudget),
 		marked:     map[string]bool{},
 		lists:      map[string]titleList{},
@@ -81,6 +88,10 @@ func (s *Server) ApplyEvents(ctx context.Context, request *pluginv1.WatchSyncApp
 	}
 	return &pluginv1.WatchSyncApplyEventsResponse{Results: results}, nil
 }
+
+// isOn reads a switch that is off by default. Older versions of Silo send no
+// setting at all.
+func isOn(settings map[string]string, key string) bool { return settings[key] == "true" }
 
 // prepare looks up all the batch's episodes in one call. If that fails, they are
 // looked up one by one, in case one of them is the cause.
@@ -213,6 +224,21 @@ func (s *Server) noteFailure(ctx context.Context, current *batch, err error) *pl
 // isFinishedPlay reports whether an event is a play to send. An error means
 // the event will never be sent.
 func (b *batch) isFinishedPlay(event *pluginv1.WatchSyncEvent) (bool, error) {
+	isPlay, err := b.isPlayToSend(event)
+	if isPlay && b.noSpecials && isSpecial(event.GetMedia()) {
+		return false, errIgnoredSpecial
+	}
+	return isPlay, err
+}
+
+// isSpecial needs the episode's number: without one, season 0 may only mean that
+// Silo does not know the season.
+func isSpecial(media *pluginv1.WatchSyncMedia) bool {
+	return media.GetMediaType() == pluginv1.WatchSyncMediaType_WATCH_SYNC_MEDIA_TYPE_EPISODE &&
+		media.GetSeasonNumber() == 0 && media.GetEpisodeNumber() > 0
+}
+
+func (b *batch) isPlayToSend(event *pluginv1.WatchSyncEvent) (bool, error) {
 	switch event.GetOperation() {
 	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SCROBBLE_STOP:
 		return event.GetCompleted(), nil

@@ -10,7 +10,8 @@ import (
 )
 
 // Silo rates from 1 to 10 and BetaSeries from 1 to 5, in whole numbers. An odd
-// rating is rounded up, and so comes back to Silo one point higher.
+// rating is rounded up, or down if the profile prefers, and so comes back to Silo
+// one point higher or lower.
 const (
 	pointsPerNote = 2
 	highestRating = 10
@@ -27,7 +28,7 @@ func (s *Server) setRating(ctx context.Context, current *batch, event *pluginv1.
 	if rating < 1 || rating > highestRating {
 		return false, errBadRating
 	}
-	wanted := (rating + 1) / pointsPerNote
+	wanted := noteFor(rating, current.roundDown)
 	found, path, err := s.findTitle(ctx, current.conn, event)
 	if err != nil || found.note == wanted {
 		return false, err
@@ -36,6 +37,13 @@ func (s *Server) setRating(ctx context.Context, current *batch, event *pluginv1.
 		return false, errRatingNeedsAccount
 	}
 	return true, s.api.post(ctx, current.conn, path+"/note", url.Values{"id": {strconv.Itoa(found.id)}, "note": {strconv.Itoa(wanted)}})
+}
+
+func noteFor(rating int, roundDown bool) int {
+	if roundDown {
+		return max(1, rating/pointsPerNote) // BetaSeries has no note of 0
+	}
+	return (rating + 1) / pointsPerNote
 }
 
 // removeRating checks that a movie's note is gone: BetaSeries says yes but keeps

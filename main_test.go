@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
+	"github.com/Silo-Server/silo-plugin-sdk/pkg/pluginsdk/config"
 	"github.com/Silo-Server/silo-plugin-sdk/pkg/pluginsdk/manifest"
 )
 
@@ -60,7 +61,7 @@ func containsWord(text string, words ...string) bool {
 }
 
 func TestSettingsAndTheirDefaults(t *testing.T) {
-	want := map[string]bool{"send_old_history": false, "request_missing_movies": true, "request_missing_shows": true, "skip_my_platforms": false}
+	want := map[string]bool{"send_old_history": false, "request_missing_movies": true, "request_missing_shows": true, "skip_my_platforms": false, "skip_specials": false, "round_ratings_down": false}
 	settings := loadCapability(t).GetWatchSyncProvider().GetConnectionSettings()
 	if len(settings) != len(want) {
 		t.Fatalf("%d settings, want %d", len(settings), len(want))
@@ -69,6 +70,50 @@ func TestSettingsAndTheirDefaults(t *testing.T) {
 		if value, known := want[setting.GetKey()]; !known || setting.GetDefaultValue().GetBoolValue() != value ||
 			setting.GetType() != pluginv1.WatchSyncConnectionSettingType_WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN {
 			t.Errorf("%s is declared as %v", setting.GetKey(), setting)
+		}
+	}
+}
+
+func TestExtensionSettings(t *testing.T) {
+	m, err := manifest.Load(manifestJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !manifest.SupportsConfigurationCheck(m) {
+		t.Error("the settings cannot be checked")
+	}
+	if len(m.GetGlobalConfigSchema()) != 1 || m.GetGlobalConfigSchema()[0].GetRequired() {
+		t.Fatal("there must be one form, and profiles must be able to connect without it")
+	}
+	shownFor := map[string]string{"method": "", "service_url": "service", "api_key": "own_key", "api_secret": "own_key"}
+	fields := m.GetGlobalConfigSchema()[0].GetAdminForm().GetFields()
+	if len(fields) != len(shownFor) {
+		t.Fatalf("%d fields, want %d", len(fields), len(shownFor))
+	}
+	for _, field := range fields {
+		shown := ""
+		if when := field.GetShowWhen(); len(when) == 1 && when[0].GetField() == "method" {
+			shown = strings.Join(when[0].GetEquals(), ",")
+		}
+		if want, known := shownFor[field.GetKey()]; !known || shown != want || field.GetRequired() {
+			t.Errorf("%s is declared as %v", field.GetKey(), field)
+		}
+		// Silo encrypts and never shows again only what is declared secret.
+		if field.GetSecret() != (field.GetKey() == "api_secret") {
+			t.Errorf("%s: secret = %v", field.GetKey(), field.GetSecret())
+		}
+	}
+	for name, c := range map[string]struct {
+		value map[string]any
+		valid bool
+	}{
+		"untouched": {map[string]any{"method": "service"}, true},
+		"cleared":   {map[string]any{"method": "service", "service_url": ""}, true},
+		"own key":   {map[string]any{"method": "own_key", "api_key": "k", "api_secret": "s", "service_url": "https://a.example"}, true},
+		"unknown":   {map[string]any{"token": "x"}, false},
+	} {
+		if err := config.ValidateManifestGlobalValue(m, "login", c.value); (err == nil) != c.valid {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
@@ -86,6 +131,9 @@ func TestTextsAreInFrench(t *testing.T) {
 	}
 	for _, setting := range c.GetWatchSyncProvider().GetConnectionSettings() {
 		texts[setting.GetKey()] = setting.GetDescription()
+	}
+	for _, field := range m.GetGlobalConfigSchema()[0].GetAdminForm().GetFields() {
+		texts[field.GetKey()] = field.GetDescription()
 	}
 	for name, text := range texts {
 		if !containsWord(text, "vous", "votre") || containsWord(text, "the", "you", "your") {

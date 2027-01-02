@@ -106,7 +106,7 @@ func (s *Server) readShow(ctx context.Context, conn connection, plan readPlan, r
 	}
 	var items []*pluginv1.WatchSyncRemoteState
 	for position, episode := range answer.Episodes {
-		if position < plan.Episode || !episode.User.Seen || episode.ID == 0 {
+		if position < plan.Episode || !episode.User.Seen || episode.ID == 0 || (plan.Next.NoSpecials && episode.isSpecial()) {
 			continue
 		}
 		if len(items) == room {
@@ -162,6 +162,8 @@ func (s *Server) fetchMovies(ctx context.Context, conn connection, state, start,
 	}
 	return answer.Movies, totalOf(answer.Total), nil
 }
+
+func (e seenEpisode) isSpecial() bool { return e.Season == 0 && e.Episode > 0 }
 
 func (e seenEpisode) state(show showDetails, watched *pluginv1.WatchSyncRemoteWatchedState) *pluginv1.WatchSyncRemoteState {
 	return &pluginv1.WatchSyncRemoteState{
