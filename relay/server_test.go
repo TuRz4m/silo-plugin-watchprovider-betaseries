@@ -271,7 +271,7 @@ func TestRateLimits(t *testing.T) {
 	}
 }
 
-func TestOnlyTheLoginRoutesExist(t *testing.T) {
+func TestNoOtherRouteExists(t *testing.T) {
 	relay := newRelay(t, 200, deviceAnswer)
 	for _, c := range []struct {
 		method, path string

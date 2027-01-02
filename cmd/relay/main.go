@@ -1,4 +1,4 @@
-// Command relay runs the login relay. See relay/README.md.
+// Command relay runs the relay, for logins and public ratings. See relay/README.md.
 package main
 
 import (

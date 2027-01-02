@@ -1,4 +1,5 @@
-// Command plugin is a Silo watch provider that syncs profiles with BetaSeries.
+// Command plugin is a Silo plugin that syncs profiles with BetaSeries and shows
+// its public ratings.
 package main
 
 import (
@@ -17,8 +18,10 @@ var version string
 
 func main() {
 	login := provider.NewDeviceAuthorization()
+	ratings := provider.NewPublicRatings()
 	runtime.ServeManifestWithOptions(manifestJSON, version,
-		runtime.CapabilityServers{WatchSyncProvider: provider.NewServer()},
+		runtime.CapabilityServers{WatchSyncProvider: provider.NewServer(), MetadataProvider: ratings},
 		runtime.WithWatchSyncDeviceAuthorization(login),
+		runtime.WithConfigure(ratings.Configure),
 		runtime.WithConfigurationChecks(login.ConfigurationCheck()))
 }

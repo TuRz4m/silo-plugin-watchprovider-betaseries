@@ -1,13 +1,14 @@
 # Service de connexion
 
-Pour connecter un compte, BetaSeries exige la clé secrète de l'application, qui ne peut pas figurer dans une extension publique. Ce petit service garde la clé sur un seul serveur et fait les deux appels qui en ont besoin. Ensuite, l'extension parle directement à BetaSeries.
+Pour connecter un compte, BetaSeries exige la clé secrète de l'application, qui ne peut pas figurer dans une extension publique. Ce petit service garde la clé sur un seul serveur et fait les deux appels qui en ont besoin. Il donne aussi la note moyenne d'un film ou d'une série, sans dévoiler la clé API. Pour le reste, l'extension parle directement à BetaSeries.
 
-Le service n'enregistre rien. Il n'écrit jamais dans ses journaux la clé secrète, un code de connexion ou un jeton.
+Le service n'écrit rien sur le disque. Il garde les notes 24 heures en mémoire, pour 10 000 titres au plus, sans savoir qui les a demandées. Il n'écrit jamais dans ses journaux la clé secrète, un code de connexion, un jeton ou les titres demandés.
 
 | Route | Rôle |
 |---|---|
 | `POST /v1/device` | Commence une connexion et renvoie le code à afficher |
 | `POST /v1/token` | Reçoit `{"device_code": "…"}` et renvoie `pending`, `expired`, `denied`, ou `authorized` avec le jeton et la clé publique de l'application |
+| `POST /v1/rating` | Reçoit `{"type": "movie", "tmdb": "603"}` et renvoie `{"found": true, "mean": 4.34, "votes": 5990}`, ou `{"found": false}`. Un film (`movie`) se cherche par `tmdb` ou `imdb`, une série (`show`) par `tvdb` ou `imdb` |
 | `GET /healthz` | Indique si le service fonctionne |
 
 ## Le lancer
@@ -27,6 +28,8 @@ Il faut Docker et un proxy HTTPS, comme nginx, Caddy ou Traefik.
    docker compose up -d --build
    docker compose ps        # doit afficher « healthy »
    ```
+
+   Pour mettre à jour le service plus tard, lancez `git pull`, puis la même commande `docker compose up -d --build`.
 
 3. Dirigez votre adresse HTTPS vers `127.0.0.1:8020`, comme expliqué ci-dessous.
 4. Dans l'administration de Silo, indiquez cette adresse dans les paramètres de l'extension, sous **Adresse du service**, cliquez sur **Tester la connexion**, puis enregistrez. Ce test ne contrôle pas la clé secrète : si elle est fausse, un profil ne peut pas se connecter et le journal du service indique `BetaSeries refused a login`.
@@ -90,7 +93,7 @@ docker compose logs relay    # sur le serveur du service
 
 Après avoir modifié `.env`, relancez `docker compose up -d`. Pour ouvrir le service à tous, mettez `RELAY_ALLOWED_IPS=*`.
 
-Chaque adresse peut commencer 5 connexions par minute, et toutes les adresses réunies 60.
+Chaque adresse peut commencer 5 connexions et demander 300 notes par minute, et toutes les adresses réunies 60 connexions et 600 notes. Les deux limites sont séparées : demander des notes n'empêche personne de se connecter.
 
 ## Réglages
 

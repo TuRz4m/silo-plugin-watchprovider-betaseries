@@ -1,25 +1,50 @@
 package main
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
+	"github.com/Silo-Server/silo-plugin-sdk/pkg/pluginsdk/capability"
 	"github.com/Silo-Server/silo-plugin-sdk/pkg/pluginsdk/config"
 	"github.com/Silo-Server/silo-plugin-sdk/pkg/pluginsdk/manifest"
 )
 
+// loadCapability returns the capability that syncs profiles.
 func loadCapability(t *testing.T) *pluginv1.CapabilityDescriptor {
+	t.Helper()
+	return loadCapabilities(t)[0]
+}
+
+func loadCapabilities(t *testing.T) []*pluginv1.CapabilityDescriptor {
 	t.Helper()
 	m, err := manifest.Load(manifestJSON)
 	if err != nil {
 		t.Fatalf("manifest.json is invalid: %v", err)
 	}
-	if len(m.GetCapabilities()) != 1 {
-		t.Fatalf("got %d capabilities, want 1", len(m.GetCapabilities()))
+	if len(m.GetCapabilities()) != 2 {
+		t.Fatalf("got %d capabilities, want 2", len(m.GetCapabilities()))
 	}
-	return m.GetCapabilities()[0]
+	return m.GetCapabilities()
+}
+
+// Silo drops what it does not understand here without a word.
+func TestPublicRatingsAreDeclared(t *testing.T) {
+	c := loadCapabilities(t)[1]
+	if c.GetType() != capability.MetadataProvider || c.GetId() != "betaseries" {
+		t.Fatalf("got %s %s", c.GetType(), c.GetId())
+	}
+	want := map[string]any{
+		"lookup_provider_ids": []any{"tmdb", "imdb", "tvdb"},
+		"bulk_lookup_limit":   4.0,
+		"default_priority":    map[string]any{"movie": 9.0, "series": 9.0},
+		"rating_sources":      []any{map[string]any{"id": "betaseries", "name": "BetaSeries", "label": "BetaSeries", "scale": 5.0}},
+	}
+	if got := c.GetMetadata().AsMap(); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
 }
 
 func TestManifestDeclaresOnlyWhatWorks(t *testing.T) {
@@ -126,7 +151,7 @@ func TestTextsAreInFrench(t *testing.T) {
 	}
 	c, p := m.GetCapabilities()[0], m.GetPresentation()
 	texts := map[string]string{
-		"capability": c.GetDescription(), "summary": p.GetSummary(),
+		"capability": c.GetDescription(), "ratings": m.GetCapabilities()[1].GetDescription(), "summary": p.GetSummary(),
 		"description": p.GetDescriptionMarkdown(), "setup": p.GetSetupMarkdown(),
 	}
 	for _, setting := range c.GetWatchSyncProvider().GetConnectionSettings() {
