@@ -1,0 +1,191 @@
+package provider
+
+import (
+	"net/url"
+	"slices"
+	"testing"
+
+	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
+)
+
+// newArchives has, in the archives, the started show 1, the show 2 that goes on
+// but is all watched, and the finished show 3. The show 4 is not archived.
+func newArchives(t *testing.T) (*fakeBetaSeries, *Server) {
+	t.Helper()
+	fake := newFakeBetaSeries(t)
+	fake.shows = []*fakeShow{seenShow(1, 1, 2), seenShow(2, 2, 2), seenShow(3, 2, 2), seenShow(4, 1, 2)}
+	for _, show := range fake.shows[:3] {
+		show.archived = true
+	}
+	fake.shows[2].status = "Ended"
+	return fake, newTestServer(fake.URL)
+}
+
+func syncDropped(t *testing.T, server *Server, cursor string) ([]string, *pluginv1.WatchSyncListRemoteStateResponse) {
+	t.Helper()
+	items, last, _ := syncKindAs(t, server, withSettings(settingFollowArchives), droppedKind, cursor, 50)
+	return keys(items), last
+}
+
+func wantDropped(t *testing.T, when string, got []string, want ...string) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Errorf("%s: abandoned shows = %v, want %v", when, got, want)
+	}
+}
+
+func TestArchivedShowsAreAbandoned(t *testing.T) {
+	_, server := newArchives(t)
+	items, last, _ := syncKindAs(t, server, withSettings(settingFollowArchives), droppedKind, "", 50)
+	wantDropped(t, "first sync", keys(items), "bs:show:1", "bs:show:2")
+	if !last.GetCompleteSnapshot() {
+		t.Error("the list is not called complete, so Silo would never end a drop")
+	}
+	media := items[0].GetMedia()
+	if items[0].GetDropped() == nil || items[0].GetDropped().GetRemoved() || media.GetMediaType() != seriesType || media.GetExternalIds()["tvdb"] != "1001" {
+		t.Errorf("item = %v", items[0])
+	}
+}
+
+// Silo would hide the new season of a show that was archived only because it was
+// finished.
+func TestARevivedShowIsNotAbandoned(t *testing.T) {
+	fake, server := newArchives(t)
+	_, last := syncDropped(t, server, "")
+	revived := fake.shows[2]
+	revived.status = "Continuing"
+	revived.episodes = append(revived.episodes, fakeWatch{id: 3900, tvdbID: 39000, season: 2, number: 1})
+	got, last := syncDropped(t, server, last.GetNextCursor())
+	wantDropped(t, "new season", got, "bs:show:1", "bs:show:2")
+	got, last = syncDropped(t, server, last.GetNextCursor())
+	wantDropped(t, "one sync later", got, "bs:show:1", "bs:show:2")
+
+	revived.archived = false
+	_, last = syncDropped(t, server, last.GetNextCursor())
+	revived.archived = true
+	got, _ = syncDropped(t, server, last.GetNextCursor())
+	wantDropped(t, "archived again", got, "bs:show:1", "bs:show:2", "bs:show:3")
+}
+
+func TestAnotherMemberStartsWithoutMemory(t *testing.T) {
+	_, server := newArchives(t)
+	got, _ := syncDropped(t, server, `{"member":1,"finished":["bs:show:1"]}`)
+	wantDropped(t, "another member", got, "bs:show:1", "bs:show:2")
+	got, _ = syncDropped(t, server, `{"member":4242,"finished":["bs:show:1"]}`)
+	wantDropped(t, "same member", got, "bs:show:2")
+	got, _ = syncDropped(t, server, "not ours")
+	wantDropped(t, "unreadable cursor", got, "bs:show:1", "bs:show:2")
+}
+
+func TestNoArchiveIsReadByDefault(t *testing.T) {
+	fake, server := newArchives(t)
+	response := listKind(server, droppedKind, "kept", "", 50)
+	if len(response.GetItems()) != 0 || response.GetCompleteSnapshot() || response.GetNextCursor() != "kept" || response.GetFault() != nil {
+		t.Errorf("response = %v", response)
+	}
+	if asked := fake.received(""); len(asked) != 0 {
+		t.Errorf("asked BetaSeries %v, want nothing", asked)
+	}
+}
+
+// Silo ends the drops that are missing from a complete list.
+func TestDoubtfulArchivesAreNotComplete(t *testing.T) {
+	const memory = `{"member":4242,"finished":["bs:show:3","bs:show:9"]}`
+	for name, body := range map[string]string{
+		"a show is missing": "",
+		"no list":           `{}`,
+		"an error":          `{"shows":[],"total":0,"errors":[{"code":0}]}`,
+		"an unreadable ID":  `{"shows":[{"id":null,"user":{"archived":true}}],"total":1,"errors":[]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake, server := newArchives(t)
+			fake.hidden = map[string]int{"shows": 1}
+			fake.intercept = func(route string, _ url.Values, _ int) *answer {
+				if route == "GET /shows/member" && body != "" {
+					return &answer{200, body}
+				}
+				return nil
+			}
+			_, last := syncDropped(t, server, memory)
+			if last.GetCompleteSnapshot() {
+				t.Error("the list is called complete")
+			}
+			if last.GetNextCursor() != memory {
+				t.Errorf("cursor = %s, want %s", last.GetNextCursor(), memory)
+			}
+		})
+	}
+}
+
+func TestAShowWithoutAnyIDIsLeftOut(t *testing.T) {
+	fake, server := newArchives(t)
+	fake.intercept = func(route string, _ url.Values, _ int) *answer {
+		if route == "GET /shows/member" {
+			return &answer{200, `{"shows":[{"id":1,"user":{"archived":true}},{"id":2,"thetvdb_id":1002,"user":{"archived":true}}],"total":2,"errors":[]}`}
+		}
+		return nil
+	}
+	got, last := syncDropped(t, server, "")
+	wantDropped(t, "one without an ID", got, "bs:show:2")
+	if !last.GetCompleteSnapshot() {
+		t.Error("the list is not called complete")
+	}
+}
+
+func TestARefusedTokenAbandonsNothing(t *testing.T) {
+	for _, when := range []string{"GET /members/infos", "GET /shows/member"} {
+		fake, server := newArchives(t)
+		fake.intercept = func(route string, _ url.Values, _ int) *answer {
+			if route == when {
+				fake.refused = true
+			}
+			if route == "GET /shows/member" { // as the other lists answer
+				return &answer{200, `{"shows":[],"total":0,"errors":[]}`}
+			}
+			return nil
+		}
+		response := listKindAs(server, withSettings(settingFollowArchives), droppedKind, "", "", 50)
+		if response.GetFault().GetCode() != pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_INVALID_CREDENTIAL || response.GetCompleteSnapshot() {
+			t.Errorf("refused at %s: %v", when, response)
+		}
+	}
+	fake, server := newArchives(t)
+	fake.intercept = func(route string, _ url.Values, _ int) *answer {
+		if route == "GET /shows/member" {
+			return &answer{503, ""}
+		}
+		return nil
+	}
+	if response := listKindAs(server, withSettings(settingFollowArchives), droppedKind, "", "", 50); response.GetFault() == nil {
+		t.Errorf("list out of reach: %v", response)
+	}
+}
+
+func TestManyArchivesAreSplitIntoPages(t *testing.T) {
+	fake, server := newArchives(t)
+	fake.shows = nil
+	for id := 1; id <= 5; id++ {
+		show := seenShow(id, 1, 2)
+		show.archived = true
+		fake.shows = append(fake.shows, show)
+	}
+	following := withSettings(settingFollowArchives)
+	token := ""
+	var got []string
+	for range 3 {
+		response := listKindAs(server, following, droppedKind, "", token, 2)
+		if !response.GetCompleteSnapshot() {
+			t.Error("Silo wants every page to say the same")
+		}
+		got, token = append(got, keys(response.GetItems())...), response.GetNextPageToken()
+	}
+	if len(got) != 5 || token != "" {
+		t.Errorf("got %v, then token %q", got, token)
+	}
+	if reads := len(fake.received("GET /shows/member")); reads != 1 {
+		t.Errorf("read the list %d times, want once", reads)
+	}
+	if code := listKindAs(server, following, droppedKind, "", "not ours", 50).GetFault().GetCode(); code != pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_INVALID_REQUEST {
+		t.Errorf("bad page token = %v", code)
+	}
+}
