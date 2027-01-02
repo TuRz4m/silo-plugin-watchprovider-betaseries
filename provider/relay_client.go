@@ -94,6 +94,7 @@ const (
 type relayError struct {
 	code       string
 	retryAfter time.Duration
+	noRoute    bool // the relay is too old, or the address is not a relay's
 }
 
 func (c *relayClient) call(ctx context.Context, path string, in, out any) *relayError {
@@ -131,7 +132,7 @@ func readRelayError(response *http.Response, body []byte) *relayError {
 	}
 	// An error page from a proxy is not JSON. It leaves the field empty.
 	_ = json.Unmarshal(body, &answer)
-	failure := &relayError{code: answer.Error}
+	failure := &relayError{code: answer.Error, noRoute: response.StatusCode == http.StatusNotFound}
 	if answer.Error == relayRateLimited {
 		failure.retryAfter = parseRetryAfter(response.Header.Get("Retry-After"), time.Now())
 	}

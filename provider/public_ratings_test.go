@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +14,8 @@ import (
 	grpcstatus "google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
+
+	"github.com/TuRz4m/silo-plugin-watchprovider-betaseries/internal/betarating"
 )
 
 const (
@@ -123,17 +126,17 @@ func TestPublicRatingFailures(t *testing.T) {
 	}{
 		"private relay":       {relayRatingsOf, 403, `{"error":"private"}`, codes.PermissionDenied, true},
 		"busy relay":          {relayRatingsOf, 429, `{"error":"rate_limited"}`, codes.ResourceExhausted, true},
-		"relay without route": {relayRatingsOf, 404, "404 page not found", codes.Unavailable, true},
+		"relay without route": {relayRatingsOf, 404, "404 page not found", codes.FailedPrecondition, true},
 		"relay upstream":      {relayRatingsOf, 502, `{"error":"upstream"}`, codes.Unavailable, true},
-		"relay title":         {relayRatingsOf, 502, `{"error":"title_failed"}`, codes.Internal, false},
-		"relay refusal":       {relayRatingsOf, 400, `{"error":"invalid_request"}`, codes.Internal, false},
+		"relay title":         {relayRatingsOf, 502, `{"error":"title_failed"}`, codes.NotFound, false},
+		"relay refusal":       {relayRatingsOf, 400, `{"error":"invalid_request"}`, codes.NotFound, false},
 		"not a relay":         {relayRatingsOf, 200, "<html>", codes.Unavailable, true},
 		"impossible mean":     {relayRatingsOf, 200, `{"found":true,"mean":9,"votes":2}`, codes.Unavailable, true},
 		"impossible votes":    {relayRatingsOf, 200, `{"found":true,"mean":4,"votes":0}`, codes.Unavailable, true},
 		"refused key":         {ownKeyRatings, 400, `{"errors":[{"code":1001,"text":"` + leak + `"}]}`, codes.PermissionDenied, true},
 		"busy BetaSeries":     {ownKeyRatings, 429, leak, codes.ResourceExhausted, true},
 		"outage":              {ownKeyRatings, 503, leak, codes.Unavailable, true},
-		"broken title":        {ownKeyRatings, 500, leak, codes.Internal, false},
+		"broken title":        {ownKeyRatings, 500, leak, codes.NotFound, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var received []string
@@ -243,18 +246,87 @@ func TestWaitingStopsWithTheRequest(t *testing.T) {
 	}
 }
 
-// Another lookup's cancellation says nothing about the service.
+// fakeSource answers lookups with a function.
+type fakeSource func(ctx context.Context) error
+
+func (f fakeSource) lookup(ctx context.Context, _ betarating.Query) (betarating.Rating, bool, error) {
+	return betarating.Rating{Mean: 4, Votes: 2}, true, f(ctx)
+}
+
+// Silo cancels the other lookups of a page when one fails. That says nothing
+// about the service.
 func TestACancelledLookupDoesNotPause(t *testing.T) {
-	var received []string
-	ratings := relayRatingsOf(t, 200, relayRating, &received)
+	ratings := NewPublicRatings()
 	request := metadataRequest(t, "movie", map[string]any{"tmdb": "603"})
 	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
+	ratings.source = fakeSource(func(context.Context) error {
+		cancel() // once the call has started
+		return &ratingFailure{code: codes.Unavailable, message: unreachableText}
+	})
 	if _, err := ratings.GetMetadata(ctx, request); grpcstatus.Code(err) != codes.Canceled {
 		t.Fatalf("err = %v", err)
 	}
+	ratings.source = fakeSource(func(context.Context) error { return nil })
 	if _, err := ratings.GetMetadata(t.Context(), request); err != nil {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAPauseAlsoStopsWaitingLookups(t *testing.T) {
+	ratings := NewPublicRatings()
+	ratings.pace = pace{interval: 300 * time.Millisecond, maxWait: time.Second}
+	request := metadataRequest(t, "movie", map[string]any{"tmdb": "603"})
+	var calls atomic.Int32
+	waiting := make(chan error, 1)
+	ratings.source = fakeSource(func(context.Context) error {
+		if calls.Add(1) > 1 {
+			return nil
+		}
+		ratings.mu.Lock()
+		before := ratings.pace.next
+		ratings.mu.Unlock()
+		go func() {
+			_, err := ratings.GetMetadata(t.Context(), request)
+			waiting <- err
+		}()
+		for queued := false; !queued; time.Sleep(time.Millisecond) {
+			ratings.mu.Lock()
+			queued = ratings.pace.next.After(before)
+			ratings.mu.Unlock()
+		}
+		return &ratingFailure{code: codes.PermissionDenied, message: relayPrivateText}
+	})
+	for _, err := range []error{second(ratings.GetMetadata(t.Context(), request)), <-waiting} {
+		if grpcstatus.Code(err) != codes.PermissionDenied {
+			t.Errorf("err = %v", err)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Errorf("%d calls, want 1", calls.Load())
+	}
+}
+
+func second[T any](_ T, err error) error { return err }
+
+func TestALaterFailureDoesNotShortenAPause(t *testing.T) {
+	ratings := NewPublicRatings()
+	now := connectedAt
+	ratings.now = func() time.Time { return now }
+	_ = ratings.failed(t.Context(), &ratingFailure{code: codes.ResourceExhausted, retryAfter: 10 * time.Minute})
+	_ = ratings.failed(t.Context(), &ratingFailure{code: codes.Unavailable})
+	now = now.Add(9 * time.Minute)
+	if _, err := ratings.takeTurn(t.Context()); grpcstatus.Code(err) != codes.ResourceExhausted {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// Silo looks titles up while it scans, so a queue must not hold the scan up.
+func TestAQueueHardlySlowsAScan(t *testing.T) {
+	p := NewPublicRatings().pace
+	for range 50 {
+		if wait, _ := p.reserve(connectedAt); wait > time.Second {
+			t.Fatalf("a lookup waits %v", wait)
+		}
 	}
 }
 

@@ -36,7 +36,7 @@ La synchronisation a lieu toutes les heures. Ce que vous terminez, ajoutez ou no
 BetaSeries propose aussi des sous-titres et des collections, mais Silo ne permet pas encore à cette extension de les utiliser :
 
 - **Les sous-titres :** Silo les cherche uniquement sur OpenSubtitles, SubDL et SubSource, et une extension ne peut pas ajouter d'autre source. Une [proposition](https://github.com/Silo-Server/silo-plugin-sdk/issues/51) existe pour le permettre. BetaSeries n'a de toute façon des sous-titres que pour les épisodes, pas pour les films.
-- **Les collections :** Silo peut remplir une collection à partir des listes d'un compte MDBList, mais pas à partir de celles d'une autre extension.
+- **Les collections :** Silo peut remplir une collection à partir de listes de services qu'il connaît déjà, comme MDBList ou TMDB, mais pas à partir de celles d'une extension comme celle-ci.
 
 Ces limites viennent de Silo, pas du service de connexion : utiliser votre propre clé n'y change rien.
 
@@ -84,14 +84,14 @@ Silo chiffre l'accès à votre compte, et l'extension ne l'écrit jamais dans le
 
 ## Afficher la note des membres
 
-Silo peut afficher la note moyenne des membres de BetaSeries sur la page de chaque film et série, par exemple 4,7 sur 5. Elle est la même pour tous les profils et n'a pas de rapport avec vos propres notes. Les épisodes n'en ont pas.
+Silo peut afficher la note moyenne des membres de BetaSeries sur la page de chaque film et série, par exemple 4,7 sur 5. Elle est la même pour tous les profils et n'a pas de rapport avec vos propres notes. Les épisodes n'en ont pas. Un administrateur doit l'activer :
 
-1. Dans l'administration de Silo, ouvrez les paramètres **Bibliothèque et métadonnées** et activez **BetaSeries** sous **Notes**. Silo affiche au plus trois notes par titre, dont celles d'IMDb et de TMDB.
-2. Dans les paramètres de chaque bibliothèque, vérifiez que **BetaSeries** est coché sous **Priorité des fournisseurs**, pour les films et pour les séries. Gardez-le sous votre fournisseur principal.
+1. Dans les paramètres de chaque bibliothèque concernée, cochez **BetaSeries** sous **Priorité des fournisseurs**, pour les films et pour les séries. Gardez-le sous votre fournisseur principal.
+2. Dans les paramètres **Bibliothèque et métadonnées** de Silo, activez **BetaSeries** sous **Notes**. Silo affiche au plus trois notes par titre, dont celles d'IMDb et de TMDB.
 
-Les titres déjà présents reçoivent leur note peu à peu, grâce à la tâche **Enrichissement groupé des métadonnées** : environ 120 titres par minute. Ensuite, une note change quand Silo actualise le titre.
+Les titres déjà présents reçoivent leur note peu à peu, grâce à la tâche **Enrichissement groupé des métadonnées** : au plus 120 titres par minute, et moins pendant une analyse de la bibliothèque. Ensuite, une note change quand Silo actualise le titre.
 
-Pour trouver ces notes, l'extension envoie les identifiants TMDB, IMDb ou TVDB de vos films et séries au [service de connexion](#le-service-de-connexion), ou directement à BetaSeries avec [votre propre clé](#utiliser-votre-propre-clé). Elle n'envoie ni titre, ni nom de fichier, ni nom de profil. Pour ne rien envoyer, décochez **BetaSeries** sous **Priorité des fournisseurs**.
+Pour trouver ces notes, l'extension envoie les identifiants TMDB, IMDb ou TVDB de vos films et séries au [service de connexion](#le-service-de-connexion), ou directement à BetaSeries avec [votre propre clé](#utiliser-votre-propre-clé). Elle n'envoie ni titre, ni nom de fichier, ni nom de profil. Rien n'est envoyé tant que **BetaSeries** n'est pas coché sous **Priorité des fournisseurs**.
 
 ## Demander les titres qui manquent
 
@@ -131,6 +131,7 @@ Un visionnage envoyé par la 0.2.0 peut apparaître deux fois dans l'historique 
 - **Un retrait de la liste à voir ne passe pas de l'autre côté :** Silo et BetaSeries doivent avoir le même identifiant IMDb pour ce titre. Sinon, retirez-le des deux côtés.
 - **« BetaSeries refuse cette connexion » :** déconnectez le profil, puis reconnectez-le. Pour ne pas perdre ce que vous avez vu entre-temps, activez aussitôt **Envoyer l'ancien historique** : ce qui est déjà vu sur BetaSeries n'est pas modifié.
 - **Il manque la note des membres :** vérifiez les deux réglages décrits [plus haut](#afficher-la-note-des-membres), puis actualisez les métadonnées du titre. Il lui faut un identifiant TMDB ou IMDb pour un film, TVDB ou IMDb pour une série, et au moins un vote sur BetaSeries. Si vous hébergez votre propre service, mettez-le à jour : les anciennes versions ne donnent pas les notes.
+- **Silo refuse de réinitialiser les métadonnées d'un titre :** il refuse dès qu'une source cochée ne répond pas. Si c'est BetaSeries, réessayez quelques minutes plus tard, ou décochez-le le temps de la réinitialisation.
 - **« Le service de connexion est privé » :** ce service n'accepte pas votre serveur. Utilisez [votre propre clé](#utiliser-votre-propre-clé).
 - **Un profil n'arrive pas à se connecter :** un administrateur peut cliquer sur **Tester la connexion** dans les paramètres de l'extension pour en voir la raison. Avec votre propre clé, vérifiez aussi la clé secrète, que ce test ne contrôle pas.
 

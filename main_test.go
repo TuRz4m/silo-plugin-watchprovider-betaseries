@@ -38,9 +38,11 @@ func TestPublicRatingsAreDeclared(t *testing.T) {
 	}
 	want := map[string]any{
 		"lookup_provider_ids": []any{"tmdb", "imdb", "tvdb"},
-		"bulk_lookup_limit":   4.0,
-		"default_priority":    map[string]any{"movie": 9.0, "series": 9.0},
-		"rating_sources":      []any{map[string]any{"id": "betaseries", "name": "BetaSeries", "label": "BetaSeries", "scale": 5.0}},
+		// Nothing is looked up, nor sent, until an administrator asks for it.
+		"default_enabled":   false,
+		"bulk_lookup_limit": 2.0,
+		"default_priority":  map[string]any{"movie": 9.0, "series": 9.0},
+		"rating_sources":    []any{map[string]any{"id": "betaseries", "name": "BetaSeries", "label": "BetaSeries", "scale": 5.0}},
 	}
 	if got := c.GetMetadata().AsMap(); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)

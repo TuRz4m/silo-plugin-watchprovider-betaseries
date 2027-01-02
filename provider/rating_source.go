@@ -18,8 +18,10 @@ type ratingSource interface {
 }
 
 // ratingFailure tells Silo what to do with the code: try the title again in a
-// day for Internal, or stop for now and come back to it for the others. The
-// message is shown to administrators.
+// day for NotFound, or stop for now and come back to it for the others. Silo
+// refuses to reset a title's metadata while a source fails, except for NotFound,
+// FailedPrecondition and PermissionDenied. The message is shown to
+// administrators.
 type ratingFailure struct {
 	code       codes.Code
 	message    string
@@ -28,7 +30,7 @@ type ratingFailure struct {
 
 func (f *ratingFailure) Error() string { return f.message }
 
-var errTitleFailed = &ratingFailure{code: codes.Internal, message: "BetaSeries n'a pas pu donner la note de ce titre"}
+var errTitleFailed = &ratingFailure{code: codes.NotFound, message: "BetaSeries n'a pas pu donner la note de ce titre"}
 
 func newRatingSource(settings loginSettings, apiURL string) ratingSource {
 	if settings.serviceURL != "" {
@@ -67,9 +69,11 @@ func relayRatingFailure(err *relayError) *ratingFailure {
 		return &ratingFailure{code: codes.ResourceExhausted, message: slowDownText, retryAfter: err.retryAfter}
 	case relayTitleFailed, relayInvalidRequest:
 		return errTitleFailed
-	default: // a relay from before ratings answers 404
-		return &ratingFailure{code: codes.Unavailable, message: "Le service de connexion ne donne pas les notes pour le moment"}
 	}
+	if err.noRoute {
+		return &ratingFailure{code: codes.FailedPrecondition, message: "Le service de connexion ne sait pas encore donner les notes. Il faut le mettre à jour"}
+	}
+	return &ratingFailure{code: codes.Unavailable, message: "Le service de connexion ne donne pas les notes pour le moment"}
 }
 
 // directRatings asks BetaSeries with the administrator's own key.

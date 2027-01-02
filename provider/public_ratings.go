@@ -20,9 +20,12 @@ const (
 	ratingSourceID = "betaseries"
 
 	// Two lookups a second stay below the relay's limit, even for two servers
-	// that share an address. Silo waits 30 seconds for an answer.
+	// that share an address. Silo also looks titles up while it scans: a longer
+	// wait would slow the scan down, and a refused title gets its rating later.
+	// The wait fits bulk_lookup_limit in manifest.json, so Silo's own pass over
+	// the library is refused only during a scan.
 	lookupInterval = time.Second / 2
-	maxLookupWait  = 5 * time.Second
+	maxLookupWait  = time.Second
 	// lookupPause follows a failure that is not about one title.
 	lookupPause = time.Minute
 )
@@ -137,6 +140,12 @@ func (p *PublicRatings) takeTurn(ctx context.Context) (ratingSource, error) {
 	if ctx.Err() != nil {
 		return nil, grpcstatus.FromContextError(ctx.Err()).Err()
 	}
+	// Another lookup may have failed in the meantime.
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.now().Before(p.pausedUntil) {
+		return nil, p.pauseErr
+	}
 	return source, nil
 }
 
@@ -163,10 +172,10 @@ func (p *PublicRatings) failed(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return grpcstatus.FromContextError(ctx.Err()).Err()
 	}
-	failure := &ratingFailure{code: codes.Internal, message: err.Error()}
+	failure := &ratingFailure{code: codes.Unavailable, message: err.Error()}
 	_ = errors.As(err, &failure)
 	answer := grpcstatus.Error(failure.code, failure.message)
-	if failure.code == codes.Internal {
+	if failure.code == codes.NotFound {
 		return answer
 	}
 	delay := failure.retryAfter
@@ -175,7 +184,9 @@ func (p *PublicRatings) failed(ctx context.Context, err error) error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.pausedUntil, p.pauseErr = p.now().Add(delay), answer
+	if until := p.now().Add(delay); until.After(p.pausedUntil) {
+		p.pausedUntil, p.pauseErr = until, answer
+	}
 	return answer
 }
 
