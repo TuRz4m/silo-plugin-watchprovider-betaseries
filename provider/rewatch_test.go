@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -200,6 +201,14 @@ func TestARewatchRecordedMeanwhileIsNotSentAgain(t *testing.T) {
 
 func TestPlaysSentAtOnceAreOneRewatch(t *testing.T) {
 	fake, server := newRewatcher(t)
+	// Slow readings overlap, unless each one waits for the rewatch before it.
+	server.api.http = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		response, err := http.DefaultTransport.RoundTrip(r)
+		if r.URL.Query().Has("id") {
+			time.Sleep(20 * time.Millisecond)
+		}
+		return response, err
+	})}
 	event := playedAt(t, "1", "2", "2027-03-01 20:00:00")
 	var calls sync.WaitGroup
 	for range 8 {
