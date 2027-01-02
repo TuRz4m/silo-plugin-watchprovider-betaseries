@@ -18,6 +18,7 @@ const (
 	settingSendOldHistory = "send_old_history"
 	settingSkipSpecials   = "skip_specials"
 	settingRoundDown      = "round_ratings_down"
+	settingSendRewatches  = "send_rewatches"
 )
 
 var (
@@ -35,6 +36,7 @@ type batch struct {
 	oldHistory bool // send plays from before the connection
 	noSpecials bool // do not send season 0
 	roundDown  bool // round ratings down
+	rewatches  bool // send plays of titles already watched
 	deadline   time.Time
 	episodes   map[string]title         // the batch's episodes by TVDB ID, nil if the lookup failed
 	marked     map[string]bool          // titles marked by this batch
@@ -67,6 +69,7 @@ func (s *Server) ApplyEvents(ctx context.Context, request *pluginv1.WatchSyncApp
 		oldHistory: isOn(settings, settingSendOldHistory),
 		noSpecials: isOn(settings, settingSkipSpecials),
 		roundDown:  isOn(settings, settingRoundDown),
+		rewatches:  isOn(settings, settingSendRewatches),
 		deadline:   s.now().Add(batchBudget),
 		marked:     map[string]bool{},
 		lists:      map[string]titleList{},

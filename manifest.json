@@ -1,6 +1,6 @@
 {
   "plugin_id": "turz4m.watchprovider.betaseries",
-  "version": "0.3.0",
+  "version": "0.4.0-beta.1",
   "checksum": "__CHECKSUM__",
   "silo_api_version": "v1",
   "supported_platforms": [
@@ -125,6 +125,13 @@
             "key": "send_old_history",
             "label": "Envoyer l'ancien historique",
             "description": "Envoie aussi ce que vous avez vu dans Silo avant la connexion. Activez ce réglage juste après la connexion, avant la première synchronisation : ensuite, il faut déconnecter le profil et le reconnecter.",
+            "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
+            "default_value": false
+          },
+          {
+            "key": "send_rewatches",
+            "label": "Envoyer les revisionnages (membres du club)",
+            "description": "Quand vous regardez à nouveau un film ou un épisode déjà vu sur BetaSeries, un autre jour, ajoute ce revisionnage avec sa date. BetaSeries le réserve aux membres de son club : sans abonnement, ce réglage n'a aucun effet. Ce que vous avez revu avant la connexion, ou avant d'activer ce réglage, n'est pas envoyé.",
             "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
             "default_value": false
           },

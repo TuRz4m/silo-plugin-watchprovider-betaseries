@@ -11,6 +11,7 @@ Une extension [Silo](https://github.com/Silo-Server/silo-server) qui synchronise
 | | Silo → BetaSeries | BetaSeries → Silo |
 |---|---|---|
 | Films et épisodes vus, avec leur date | oui | oui |
+| Revisionnages, avec leur date | oui, pour les membres du club BetaSeries | oui, le dernier de chaque titre |
 | Liste à voir | oui | oui |
 | Films et séries favoris | oui | oui |
 | Vos notes de films et de séries | oui, arrondies | oui |
@@ -29,6 +30,11 @@ La synchronisation a lieu toutes les heures. Ce que vous terminez, ajoutez ou no
 - **Notes :** BetaSeries note sur 5, sans demi-point. Un 7/10 dans Silo devient 4/5 sur BetaSeries, puis 8/10 dans Silo à la synchronisation suivante. Avec l'option **Arrondir les notes à l'inférieur**, il devient 3/5, puis 6/10 ; un 1/10 reste 1/5. Changer cette option ne modifie pas les notes déjà envoyées. Si un titre a une note différente de chaque côté, à la première synchronisation par exemple, celle de Silo remplace celle de BetaSeries. BetaSeries n'accepte de note que pour les titres de votre compte : les autres attendent, avec un avertissement.
 - **Notes retirées :** retirer la note d'une série passe dans les deux sens. Pour un film, BetaSeries garde la note malgré la demande : elle reste retirée dans Silo, avec un avertissement à chaque synchronisation. Une note impaire retirée moins d'une heure après avoir été donnée peut revenir, arrondie : retirez-la à nouveau.
 - **Épisodes spéciaux :** ceux de la saison 0 sont synchronisés comme les autres. L'option **Ignorer les épisodes spéciaux** les laisse de côté dans les deux sens, sans toucher à ceux déjà synchronisés. Si vous la désactivez plus tard, ceux vus sur BetaSeries sont importés, mais ceux vus dans Silo entre-temps ne sont pas envoyés.
+- **Revisionnages :** BetaSeries ne les enregistre que pour les membres de son club. Si vous l'êtes, activez **Envoyer les revisionnages (membres du club)** dans les réglages BetaSeries du profil : un film ou un épisode déjà vu que vous regardez à nouveau dans Silo est alors ajouté à vos revisionnages, avec sa date. Sans abonnement, ce réglage n'a aucun effet et Silo ne le signale pas.
+  - Revoir un titre le même jour ne compte pas, ni un visionnage plus ancien que le premier enregistré sur BetaSeries.
+  - Ce que vous avez revu avant la connexion, ou avant d'activer le réglage, n'est pas envoyé, même avec **Envoyer l'ancien historique**.
+  - Pour passer un épisode pendant un revisionnage, marquez-le comme non vu, puis comme vu : Silo ignore un épisode déjà vu que vous marquez à nouveau.
+  - Les visionnages que Silo importe d'un autre service, comme Trakt, comptent aussi.
 - **Visionnages sans date :** Silo ne peut pas les importer.
 - **Marquer comme non vu :** Silo ne le transmet pas, rien ne change donc sur BetaSeries.
 - **Position de lecture :** BetaSeries ne l'enregistre pas. Le réglage **Importer la progression en pause** de Silo n'a donc aucun effet.
@@ -133,6 +139,7 @@ Plusieurs serveurs peuvent partager le même compte BetaSeries : connectez le pr
 
 - **Réglez les retraits de la même façon partout.** Activez **Synchroniser les retraits des favoris** et **Synchroniser les retraits de la liste à voir** sur tous les serveurs, ou sur aucun. Sinon, un titre retiré sur l'un peut être remis sur BetaSeries par l'autre.
 - **Attention aux demandes si les bibliothèques sont différentes.** Une série commencée sur un serveur rejoint votre compte BetaSeries, et l'autre serveur la demande s'il ne l'a pas. Pour l'éviter, désactivez **Demander les titres ajoutés à ma liste à voir** dans le profil du serveur concerné. Pour ne bloquer que les films ou que les séries, utilisez plutôt les options BetaSeries décrites plus haut.
+- Un revisionnage envoyé par un serveur apparaît sur l'autre à sa prochaine synchronisation. Si vous revoyez un titre plusieurs fois entre-temps, seul le dernier y est ajouté.
 - Un titre absent d'un serveur n'est pas retiré de BetaSeries. Ce que vous en avez vu y apparaît s'il arrive plus tard dans la bibliothèque.
 - Si vous notez un même titre différemment sur deux serveurs avant qu'ils se synchronisent, la dernière note envoyée l'emporte.
 - Si vous retirez une série de la liste à voir sur un serveur et la remettez depuis l'autre dans la même heure, elle peut manquer sur le premier : ajoutez-la aussi sur celui-ci.
