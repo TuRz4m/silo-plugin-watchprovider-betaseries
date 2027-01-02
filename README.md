@@ -11,6 +11,7 @@ Une extension [Silo](https://github.com/Silo-Server/silo-server) qui synchronise
 | | Silo → BetaSeries | BetaSeries → Silo |
 |---|---|---|
 | Films et épisodes vus, avec leur date | oui | oui |
+| Revisionnages, avec leur date | oui, pour les membres du club BetaSeries | oui, le dernier de chaque titre |
 | Liste à voir | oui | oui |
 | Films et séries favoris | oui | oui |
 | Vos notes de films et de séries | oui, arrondies | oui |
@@ -29,6 +30,12 @@ La synchronisation a lieu toutes les heures. Ce que vous terminez, ajoutez ou no
 - **Notes :** BetaSeries note sur 5, sans demi-point. Un 7/10 dans Silo devient 4/5 sur BetaSeries, puis 8/10 dans Silo à la synchronisation suivante. Avec l'option **Arrondir les notes à l'inférieur**, il devient 3/5, puis 6/10 ; un 1/10 reste 1/5. Changer cette option ne modifie pas les notes déjà envoyées. Si un titre a une note différente de chaque côté, à la première synchronisation par exemple, celle de Silo remplace celle de BetaSeries. BetaSeries n'accepte de note que pour les titres de votre compte : les autres attendent, avec un avertissement.
 - **Notes retirées :** retirer la note d'une série passe dans les deux sens. Pour un film, BetaSeries garde la note malgré la demande : elle reste retirée dans Silo, avec un avertissement à chaque synchronisation. Une note impaire retirée moins d'une heure après avoir été donnée peut revenir, arrondie : retirez-la à nouveau.
 - **Épisodes spéciaux :** ceux de la saison 0 sont synchronisés comme les autres. L'option **Ignorer les épisodes spéciaux** les laisse de côté dans les deux sens, sans toucher à ceux déjà synchronisés. Si vous la désactivez plus tard, ceux vus sur BetaSeries sont importés, mais ceux vus dans Silo entre-temps ne sont pas envoyés.
+- **Revisionnages :** BetaSeries ne les enregistre que pour les membres de son club. Si vous l'êtes, activez **Envoyer les revisionnages (membres du club)** dans les réglages BetaSeries du profil : un film ou un épisode déjà vu que vous regardez à nouveau dans Silo est alors ajouté à vos revisionnages, avec sa date. Ce réglage est désactivé par défaut. Sans abonnement, il n'a aucun effet et Silo ne le signale pas.
+  - Revoir un titre le même jour ne compte pas, pas plus qu'un visionnage antérieur au premier enregistré sur BetaSeries.
+  - Ce que vous avez revu avant la connexion n'est jamais envoyé, même avec **Envoyer l'ancien historique**. Activer le réglage n'envoie pas non plus ce que Silo a déjà synchronisé.
+  - Pour passer un épisode pendant un revisionnage, marquez-le comme non vu, puis comme vu : Silo ignore un épisode déjà vu que vous marquez à nouveau, sauf si vous aviez commencé à le revoir.
+  - Attention aux titres vus sur BetaSeries mais pas dans Silo, comme ceux sans date : les marquer comme vus dans Silo compte aussi comme un revisionnage. Pour rattraper une série entière, désactivez d'abord le réglage.
+  - Les visionnages que Silo importe d'un autre service, comme Trakt, comptent aussi.
 - **Visionnages sans date :** Silo ne peut pas les importer.
 - **Marquer comme non vu :** Silo ne le transmet pas, rien ne change donc sur BetaSeries.
 - **Position de lecture :** BetaSeries ne l'enregistre pas. Le réglage **Importer la progression en pause** de Silo n'a donc aucun effet.
@@ -133,6 +140,7 @@ Plusieurs serveurs peuvent partager le même compte BetaSeries : connectez le pr
 
 - **Réglez les retraits de la même façon partout.** Activez **Synchroniser les retraits des favoris** et **Synchroniser les retraits de la liste à voir** sur tous les serveurs, ou sur aucun. Sinon, un titre retiré sur l'un peut être remis sur BetaSeries par l'autre.
 - **Attention aux demandes si les bibliothèques sont différentes.** Une série commencée sur un serveur rejoint votre compte BetaSeries, et l'autre serveur la demande s'il ne l'a pas. Pour l'éviter, désactivez **Demander les titres ajoutés à ma liste à voir** dans le profil du serveur concerné. Pour ne bloquer que les films ou que les séries, utilisez plutôt les options BetaSeries décrites plus haut.
+- Un revisionnage envoyé par un serveur apparaît en général sur l'autre à sa prochaine synchronisation, et au plus tard une semaine après. Si vous revoyez un titre plusieurs fois entre-temps, seul le dernier y est ajouté.
 - Un titre absent d'un serveur n'est pas retiré de BetaSeries. Ce que vous en avez vu y apparaît s'il arrive plus tard dans la bibliothèque.
 - Si vous notez un même titre différemment sur deux serveurs avant qu'ils se synchronisent, la dernière note envoyée l'emporte.
 - Si vous retirez une série de la liste à voir sur un serveur et la remettez depuis l'autre dans la même heure, elle peut manquer sur le premier : ajoutez-la aussi sur celui-ci.
@@ -154,7 +162,7 @@ Un visionnage envoyé par la 0.2.0 peut apparaître deux fois dans l'historique 
 - **Il manque un film :** même chose avec son identifiant IMDb ou TMDB.
 - **Il manque une demande :** le titre doit avoir un identifiant TMDB sur BetaSeries, et la limite de demandes du compte ne doit pas être atteinte.
 - **Un retrait de la liste à voir ne passe pas de l'autre côté :** Silo et BetaSeries doivent avoir le même identifiant IMDb pour ce titre. Sinon, retirez-le des deux côtés.
-- **« BetaSeries refuse cette connexion » :** déconnectez le profil, puis reconnectez-le. Pour ne pas perdre ce que vous avez vu entre-temps, activez aussitôt **Envoyer l'ancien historique** : ce qui est déjà vu sur BetaSeries n'est pas modifié.
+- **« BetaSeries refuse cette connexion » :** déconnectez le profil, puis reconnectez-le. Pour ne pas perdre ce que vous avez vu entre-temps, activez aussitôt **Envoyer l'ancien historique** : ce qui est déjà vu sur BetaSeries n'est pas modifié. Les revisionnages faits entre-temps, eux, ne sont pas envoyés.
 - **BetaSeries n'est pas sous « Priorité des fournisseurs » :** Silo n'ajoute pas une nouvelle source aux bibliothèques existantes quand il met l'extension à jour tout seul. Sur la page de l'extension, choisissez **Demander avant de mettre à jour** sous **Mises à jour**, puis installez la version suivante avec le bouton **Mettre à jour vers…**. Vous pouvez ensuite revenir à la mise à jour automatique. Ne désinstallez pas l'extension : il faudrait reconnecter chaque profil.
 - **Il manque la note des membres :** vérifiez les deux réglages décrits [plus haut](#afficher-la-note-des-membres), puis actualisez les métadonnées du titre. Il lui faut un identifiant TMDB ou IMDb pour un film, TVDB ou IMDb pour une série, et au moins un vote sur BetaSeries. Si vous hébergez votre propre service, mettez-le à jour : les anciennes versions ne donnent pas les notes.
 - **Silo refuse de réinitialiser les métadonnées d'un titre :** il refuse dès qu'une source cochée ne répond pas. Si c'est BetaSeries, réessayez quelques minutes plus tard, ou décochez-le le temps de la réinitialisation.

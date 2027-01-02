@@ -23,6 +23,16 @@ func (n *looseInt) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// looseText reads a text that BetaSeries may leave out. Anything else is empty.
+type looseText string
+
+func (s *looseText) UnmarshalJSON(data []byte) error {
+	var text string
+	_ = json.Unmarshal(data, &text)
+	*s = looseText(text)
+	return nil
+}
+
 // lenient reads a list even if some of its values have an unexpected type: they
 // are left empty, so that one odd title does not hide the others.
 type lenient struct{ out any }
@@ -37,7 +47,7 @@ func (l *lenient) UnmarshalJSON(data []byte) error {
 }
 
 // rewatches are the plays after the first. Only BetaSeries club members can
-// record them.
+// record them: see sendRewatch.
 type rewatches struct {
 	total int
 	dates []string
@@ -130,9 +140,12 @@ func (s *Server) readShow(ctx context.Context, conn connection, plan readPlan, r
 
 // readMovies returns up to room watched movies.
 func (s *Server) readMovies(ctx context.Context, conn connection, plan readPlan, room int) ([]*pluginv1.WatchSyncRemoteState, readPlan, error) {
-	movies, _, err := s.fetchMovies(ctx, conn, stateWatched, plan.MovieStart, room, url.Values{})
+	movies, total, err := s.fetchMovies(ctx, conn, stateWatched, plan.MovieStart, room, url.Values{})
 	if err != nil {
 		return nil, plan, err
+	}
+	if len(movies) == 0 && total == noTotal {
+		return nil, plan, &apiFailure{kind: failureItem} // an error, not the end of the list
 	}
 	var items []*pluginv1.WatchSyncRemoteState
 	for _, movie := range movies {

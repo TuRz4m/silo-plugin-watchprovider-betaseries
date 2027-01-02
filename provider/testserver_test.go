@@ -44,6 +44,8 @@ type fakeTitle struct {
 	toWatch bool   // movies only
 	noTVDB  bool   // episodes only: BetaSeries has no TVDB ID for it
 	date    string // as received
+	// rewatches are the dates as received, duplicates included.
+	rewatches []string
 }
 
 // fakeBetaSeries behaves like the BetaSeries API for the calls the plugin
@@ -64,6 +66,7 @@ type fakeBetaSeries struct {
 	hidden           map[string]int // "shows" or "movies" in the totals but not in the lists
 	refused          bool           // the token is no longer valid
 	subscribed       []int          // the member's platforms
+	clubMember       bool           // only they can record rewatches
 	// intercept can answer in place of the API. n counts the calls to a route.
 	intercept func(route string, values url.Values, n int) *answer
 	header    http.Header
@@ -113,7 +116,7 @@ func (f *fakeBetaSeries) answer(route string, values url.Values) *answer {
 		}
 		return success("member", map[string]any{"id": 4242, "login": "Someone"})
 	case "GET /episodes/display":
-		return f.displayEpisodes(strings.Split(values.Get("thetvdb_id"), ","))
+		return f.displayEpisodes(values)
 	case "GET /shows/episodes":
 		if values.Has("id") {
 			return f.answerLibrary(route, values)
@@ -126,15 +129,17 @@ func (f *fakeBetaSeries) answer(route string, values url.Values) *answer {
 	case "POST /episodes/watched":
 		return mark(f.episodes, values, "episode")
 	case "GET /movies/movie":
+		for key, movie := range f.movies {
+			if name, value, _ := strings.Cut(key, "="); values.Get(name) == value || values.Get("id") == strconv.Itoa(movie.id) {
+				return success("movie", map[string]any{"id": movie.id, "user": map[string]any{"status": status(movie), "date": dateOrNil(movie), "rewatch": rewatchOf(movie.rewatches)}})
+			}
+		}
 		if values.Has("id") || f.watchedMovies != nil {
 			return f.answerLibrary(route, values)
 		}
-		for name := range values {
-			if movie := f.movies[name+"="+values.Get(name)]; movie != nil {
-				return success("movie", map[string]any{"id": movie.id, "user": map[string]any{"status": status(movie)}})
-			}
-		}
 		return apiError("4001")
+	case "POST /episodes/rewatch", "POST /movies/rewatch":
+		return f.addRewatch(route, values)
 	case "POST /movies/movie":
 		if f.movie(values.Get("id")) != nil {
 			state, _ := strconv.Atoi(values.Get("state"))
@@ -149,17 +154,18 @@ func (f *fakeBetaSeries) answer(route string, values url.Values) *answer {
 
 // displayEpisodes answers as BetaSeries does: one ID gives "episode" or an
 // error, and several give "episodes" next to an error for each unknown one.
-func (f *fakeBetaSeries) displayEpisodes(tvdbIDs []string) *answer {
+func (f *fakeBetaSeries) displayEpisodes(values url.Values) *answer {
 	found, failed := []any{}, []any{}
-	for _, tvdbID := range tvdbIDs {
-		if episode := f.describe(tvdbID); episode != nil {
+	ids := strings.Split(values.Get("id")+values.Get("thetvdb_id"), ",")
+	for _, id := range ids {
+		if episode := f.describeEpisode(id, values.Has("id")); episode != nil {
 			found = append(found, episode)
 		} else {
 			failed = append(failed, map[string]any{"code": 0, "text": "Aucun épisode trouvé"})
 		}
 	}
 	switch {
-	case len(tvdbIDs) > 1:
+	case len(ids) > 1:
 		return &answer{http.StatusOK, jsonText(map[string]any{"episodes": found, "errors": failed})}
 	case len(found) == 1:
 		return success("episode", found[0])
@@ -179,8 +185,75 @@ func (f *fakeBetaSeries) describe(tvdbID string) any {
 	}
 	return map[string]any{
 		"id": episode.id, "thetvdb_id": shownID, "season": 21, "episode": 8,
-		"user": map[string]any{"seen": episode.watched},
+		"user": map[string]any{"seen": episode.watched, "seen_date": dateOrNil(episode), "rewatch": rewatchOf(episode.rewatches)},
 	}
+}
+
+// describeEpisode finds an episode by its TVDB ID or its own.
+func (f *fakeBetaSeries) describeEpisode(id string, isOwnID bool) any {
+	for tvdbID, episode := range f.episodes {
+		if isOwnID && strconv.Itoa(episode.id) == id || !isOwnID && tvdbID == id {
+			return f.describe(tvdbID)
+		}
+	}
+	for _, show := range f.shows {
+		for _, episode := range show.episodes {
+			if isOwnID && strconv.Itoa(episode.id) == id || !isOwnID && strconv.Itoa(episode.tvdbID) == id {
+				return episode.describeEpisode(!f.refused)
+			}
+		}
+	}
+	return nil
+}
+
+func dateOrNil(one *fakeTitle) any {
+	if one.date == "" {
+		return nil
+	}
+	return one.date
+}
+
+func rewatchOf(dates []string) map[string]any {
+	return map[string]any{"total": len(dates), "dates": append([]string{}, dates...)}
+}
+
+// addRewatch keeps the same rewatch as often as it comes, like BetaSeries.
+func (f *fakeBetaSeries) addRewatch(route string, values url.Values) *answer {
+	id, date := values.Get("id"), values.Get("date")
+	if !f.clubMember {
+		return apiError("403")
+	}
+	isEpisode := strings.Contains(route, "/episodes/")
+	if isEpisode && values.Get("bulk") != "false" {
+		return &answer{http.StatusNotImplemented, "every earlier episode is rewatched too"}
+	}
+	if _, err := time.Parse(apiDateFormat, date); err != nil {
+		return apiError("3001")
+	}
+	titles := f.movies
+	if isEpisode {
+		titles = f.episodes
+	}
+	for _, one := range titles {
+		if strconv.Itoa(one.id) == id && one.watched {
+			one.rewatches = append(one.rewatches, date)
+			return success("title", map[string]any{})
+		}
+	}
+	for _, show := range f.shows {
+		for i := range show.episodes {
+			if one := &show.episodes[i]; isEpisode && strconv.Itoa(one.id) == id && one.seen {
+				one.rewatches = append(one.rewatches, date)
+				return success("title", map[string]any{})
+			}
+		}
+	}
+	if !isEpisode && f.movieStatus(id) == stateWatched {
+		one := f.movie(id)
+		one.rewatches = append(one.rewatches, date)
+		return success("title", map[string]any{})
+	}
+	return apiError("4001")
 }
 
 func mark(titles map[string]*fakeTitle, values url.Values, name string) *answer {

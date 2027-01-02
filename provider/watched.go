@@ -63,6 +63,9 @@ type title struct {
 	favorited bool
 	archived  bool // shows only
 	note      int  // the member's, 0 without one
+	// The plays, with their dates as BetaSeries writes them. Episodes and movies only.
+	firstWatch string
+	rewatches  rewatches
 }
 
 type apiEpisode struct {
@@ -71,18 +74,22 @@ type apiEpisode struct {
 	Season  int `json:"season"`
 	Episode int `json:"episode"`
 	User    struct {
-		Seen bool `json:"seen"`
+		Seen    bool      `json:"seen"`
+		Date    looseText `json:"seen_date"`
+		Rewatch rewatches `json:"rewatch"`
 	} `json:"user"`
 }
 
-func (e apiEpisode) title() title { return title{id: e.ID, watched: e.User.Seen} }
+func (e apiEpisode) title() title {
+	return title{id: e.ID, watched: e.User.Seen, firstWatch: string(e.User.Date), rewatches: e.User.Rewatch}
+}
 
-// markWatched marks the event's title, unless it already is: marking it again
-// would replace the date. It reports whether BetaSeries changed.
+// markWatched marks the event's title, or adds a rewatch to one that already is:
+// marking it again would replace the date. It reports whether BetaSeries changed.
 func (s *Server) markWatched(ctx context.Context, current *batch, event *pluginv1.WatchSyncEvent) (bool, error) {
 	form := url.Values{}
 	if event.GetOccurredAt() != nil {
-		form.Set("date", event.GetOccurredAt().AsTime().In(betaSeriesZone).Format(apiDateFormat))
+		form.Set("date", apiDate(event.GetOccurredAt().AsTime()))
 	}
 	var found title
 	var key string
@@ -100,14 +107,22 @@ func (s *Server) markWatched(ctx context.Context, current *batch, event *pluginv
 	default:
 		err = errUnsupportedMedia
 	}
-	if err != nil || found.watched || current.marked[key] {
+	if err != nil {
 		return false, err
 	}
-	if err := mark(); err != nil {
-		return false, err
+	found.watched = found.watched || current.marked[key]
+	switch current.stepFor(found, event) {
+	case markFirst:
+		if err := mark(); err != nil {
+			return false, err
+		}
+		current.marked[key] = true
+		return true, nil
+	case addRewatch:
+		return s.sendRewatch(ctx, current, found.id, event)
+	default:
+		return false, nil
 	}
-	current.marked[key] = true
-	return true, nil
 }
 
 func (s *Server) markEpisode(ctx context.Context, conn connection, episode title, form url.Values) error {
@@ -143,15 +158,15 @@ func (s *Server) findEpisode(ctx context.Context, current *batch, media *pluginv
 			return episode, nil
 		}
 	}
-	return s.findEpisodeByNumber(ctx, current.conn, media, tvdbID != "")
+	return s.findEpisodeByNumber(ctx, current.conn, media, tvdbID)
 }
 
-// findEpisodeByNumber skips an episode that has a TVDB ID if hasTVDBID says that
-// the wanted one has another: the two sites then count episodes differently.
-func (s *Server) findEpisodeByNumber(ctx context.Context, conn connection, media *pluginv1.WatchSyncMedia, hasTVDBID bool) (title, error) {
+// findEpisodeByNumber skips an episode whose TVDB ID is not the wanted one, if
+// there is one: the two sites then count episodes differently.
+func (s *Server) findEpisodeByNumber(ctx context.Context, conn connection, media *pluginv1.WatchSyncMedia, tvdbID string) (title, error) {
 	showID := media.GetSeriesExternalIds()["tvdb"]
 	if !numericIDPattern.MatchString(showID) || media.GetEpisodeNumber() <= 0 {
-		if hasTVDBID {
+		if tvdbID != "" {
 			return title{}, errUnknownEpisode
 		}
 		return title{}, errMissingEpisodeID
@@ -167,26 +182,39 @@ func (s *Server) findEpisodeByNumber(ctx context.Context, conn connection, media
 		return title{}, err
 	}
 	for _, episode := range answer.Episodes {
-		if episode.ID != 0 && episode.Season == season && episode.Episode == number && (!hasTVDBID || episode.TVDBID == 0) {
+		isOther := tvdbID != "" && episode.TVDBID != 0 && strconv.Itoa(episode.TVDBID) != tvdbID
+		if episode.ID != 0 && episode.Season == season && episode.Episode == number && !isOther {
 			return episode.title(), nil
 		}
 	}
 	return title{}, errUnknownEpisode
 }
 
-// lookUpEpisodes returns the episodes BetaSeries knows, by TVDB ID.
-func (s *Server) lookUpEpisodes(ctx context.Context, conn connection, tvdbIDs []string) (map[string]title, error) {
+// displayEpisodes returns the episodes BetaSeries knows. The IDs are its own or
+// those of TVDB, as idName says.
+func (s *Server) displayEpisodes(ctx context.Context, conn connection, idName string, ids []string) ([]apiEpisode, error) {
 	// For a single ID, BetaSeries answers in another format, and with a general
 	// error if it is unknown. Repeating the first one always gives a list.
-	query := url.Values{"thetvdb_id": {tvdbIDs[0] + "," + strings.Join(tvdbIDs, ",")}}
+	query := url.Values{idName: {ids[0] + "," + strings.Join(ids, ",")}}
 	var answer struct {
 		Episodes []apiEpisode `json:"episodes"`
+		Episode  apiEpisode   `json:"episode"` // in case repeating is not enough
 	}
-	if err := s.api.get(ctx, conn, "/episodes/display", query, &answer); err != nil {
+	err := s.api.get(ctx, conn, "/episodes/display", query, &answer)
+	if answer.Episode.ID != 0 {
+		return []apiEpisode{answer.Episode}, err
+	}
+	return answer.Episodes, err
+}
+
+// lookUpEpisodes returns the episodes BetaSeries knows, by TVDB ID.
+func (s *Server) lookUpEpisodes(ctx context.Context, conn connection, tvdbIDs []string) (map[string]title, error) {
+	episodes, err := s.displayEpisodes(ctx, conn, "thetvdb_id", tvdbIDs)
+	if err != nil {
 		return nil, err
 	}
-	found := make(map[string]title, len(answer.Episodes))
-	for _, episode := range answer.Episodes {
+	found := make(map[string]title, len(episodes))
+	for _, episode := range episodes {
 		if episode.ID != 0 {
 			found[strconv.Itoa(episode.TVDBID)] = episode.title()
 		}
@@ -214,13 +242,16 @@ func (s *Server) findMovieBy(ctx context.Context, conn connection, queries []url
 	if len(queries) == 0 {
 		return title{}, errMissingMovieID
 	}
+	notFound := error(errUnknownMovie)
 	for _, query := range queries {
 		var answer struct {
 			Movie struct {
 				ID   int `json:"id"`
 				User struct {
-					Status    int  `json:"status"`
-					Favorited bool `json:"favorited"`
+					Status    int       `json:"status"`
+					Favorited bool      `json:"favorited"`
+					Date      looseText `json:"date"`
+					Rewatch   rewatches `json:"rewatch"`
 				} `json:"user"`
 				Notes notes `json:"notes"`
 			} `json:"movie"`
@@ -230,11 +261,17 @@ func (s *Server) findMovieBy(ctx context.Context, conn connection, queries []url
 			return title{}, err
 		}
 		if movie := answer.Movie; movie.ID != 0 {
-			status := movie.User.Status
-			return title{id: movie.ID, watched: status == stateWatched, inAccount: status >= stateToWatch, favorited: movie.User.Favorited, note: int(movie.Notes.User)}, nil
+			user := movie.User
+			return title{
+				id: movie.ID, watched: user.Status == stateWatched, inAccount: user.Status >= stateToWatch, favorited: user.Favorited, note: int(movie.Notes.User),
+				firstWatch: string(user.Date), rewatches: user.Rewatch,
+			}, nil
+		}
+		if err == nil {
+			notFound = &apiFailure{kind: failureItem} // for an unknown movie, BetaSeries answers with an error
 		}
 	}
-	return title{}, errUnknownMovie
+	return title{}, notFound
 }
 
 func episodeTVDBID(media *pluginv1.WatchSyncMedia) string {
