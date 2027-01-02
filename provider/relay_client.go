@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -16,8 +15,8 @@ import (
 	"github.com/TuRz4m/silo-plugin-watchprovider-betaseries/internal/betalogin"
 )
 
-// relayURL is the login relay used unless the extension's settings say
-// otherwise. It holds the app's secret. Its code is in the relay folder of this
+// relayURL is the relay used unless the extension's settings say
+// otherwise. It holds the app's key and secret. Its code is in the relay folder of this
 // repository.
 const (
 	relayURL            = "https://silo-sync.zzcraft.net"
@@ -66,49 +65,77 @@ func (c *relayClient) checkLogin(ctx context.Context, deviceCode string) (loginS
 }
 
 func (c *relayClient) post(ctx context.Context, path string, in, out any) *pluginv1.WatchSyncFault {
+	err := c.call(ctx, path, in, out)
+	if err == nil {
+		return nil
+	}
+	switch err.code {
+	case relayPrivate:
+		return newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_PERMISSION_DENIED, relayPrivateText)
+	case relayRateLimited:
+		return rateLimitedFault(err.retryAfter)
+	default:
+		return relayUnavailable()
+	}
+}
+
+// Error codes of the relay that mean something to the plugin.
+const (
+	relayPrivate        = "private"
+	relayRateLimited    = "rate_limited"
+	relayInvalidRequest = "invalid_request"
+	relayTitleFailed    = "title_failed"
+
+	relayPrivateText = "Le service de connexion est privé et n'accepte pas ce serveur Silo. Un administrateur peut saisir sa propre clé BetaSeries dans les paramètres de l'extension"
+)
+
+// relayError is a failed call. The code is empty if the relay did not answer as
+// it should.
+type relayError struct {
+	code       string
+	retryAfter time.Duration
+}
+
+func (c *relayClient) call(ctx context.Context, path string, in, out any) *relayError {
 	body, err := json.Marshal(in)
 	if err != nil {
-		return invalidRequest(errors.New("Connexion invalide"))
+		return &relayError{}
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
 	if err != nil {
-		return relayUnavailable()
+		return &relayError{}
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("User-Agent", userAgent)
 	response, err := c.http.Do(request)
 	if err != nil {
-		return relayUnavailable()
+		return &relayError{}
 	}
 	defer func() { _ = response.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxRelayAnswerBytes))
 	if err != nil {
-		return relayUnavailable()
+		return &relayError{}
 	}
 	if response.StatusCode != http.StatusOK {
-		return relayFault(response, data)
+		return readRelayError(response, data)
 	}
 	if json.Unmarshal(data, out) != nil {
-		return relayUnavailable()
+		return &relayError{}
 	}
 	return nil
 }
 
-func relayFault(response *http.Response, body []byte) *pluginv1.WatchSyncFault {
+func readRelayError(response *http.Response, body []byte) *relayError {
 	var answer struct {
 		Error string `json:"error"`
 	}
 	// An error page from a proxy is not JSON. It leaves the field empty.
 	_ = json.Unmarshal(body, &answer)
-	switch answer.Error {
-	case "private":
-		return newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_PERMISSION_DENIED,
-			"Le service de connexion est privé et n'accepte pas ce serveur Silo. Un administrateur peut saisir sa propre clé BetaSeries dans les paramètres de l'extension")
-	case "rate_limited":
-		return rateLimitedFault(parseRetryAfter(response.Header.Get("Retry-After"), time.Now()))
-	default:
-		return relayUnavailable()
+	failure := &relayError{code: answer.Error}
+	if answer.Error == relayRateLimited {
+		failure.retryAfter = parseRetryAfter(response.Header.Get("Retry-After"), time.Now())
 	}
+	return failure
 }
 
 func relayUnavailable() *pluginv1.WatchSyncFault {

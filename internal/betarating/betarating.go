@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -24,7 +23,9 @@ const (
 	apiVersion     = "3.0"
 	timeout        = 15 * time.Second
 	maxAnswerBytes = 4 << 20
-	maxMean        = 5
+
+	// MaxMean is the best rating.
+	MaxMean = 5
 
 	// CodeBadKey is the code of an Error when BetaSeries does not know the key.
 	CodeBadKey   = 1001
@@ -92,6 +93,9 @@ type Rating struct {
 	Mean  float64
 	Votes int64
 }
+
+// Valid reports whether somebody rated the title, on the expected scale.
+func (r Rating) Valid() bool { return r.Mean > 0 && r.Mean <= MaxMean && r.Votes > 0 }
 
 // Options are the app's key and how to call BetaSeries.
 type Options struct {
@@ -162,15 +166,13 @@ type title struct {
 }
 
 func (t title) rating() (Rating, bool) {
-	votes, err := strconv.ParseInt(unquote(t.Notes.Total), 10, 64)
-	if err != nil || votes <= 0 {
+	votes, votesErr := strconv.ParseInt(unquote(t.Notes.Total), 10, 64)
+	mean, meanErr := strconv.ParseFloat(unquote(t.Notes.Mean), 64)
+	rating := Rating{Mean: mean, Votes: votes}
+	if votesErr != nil || meanErr != nil || !rating.Valid() { // NaN is not valid
 		return Rating{}, false
 	}
-	mean, err := strconv.ParseFloat(unquote(t.Notes.Mean), 64)
-	if err != nil || math.IsNaN(mean) || mean <= 0 || mean > maxMean {
-		return Rating{}, false
-	}
-	return Rating{Mean: mean, Votes: votes}, true
+	return rating, true
 }
 
 func unquote(number json.RawMessage) string { return strings.Trim(string(number), `"`) }

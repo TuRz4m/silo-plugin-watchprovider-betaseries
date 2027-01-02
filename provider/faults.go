@@ -9,6 +9,12 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
+// Texts shared by the faults and the failures of public ratings.
+const (
+	slowDownText    = "BetaSeries demande de ralentir"
+	unreachableText = "BetaSeries est injoignable"
+)
+
 // Messages in faults are stored and shown by Silo. They must never contain the
 // token or a raw HTTP error.
 func newFault(code pluginv1.WatchSyncFaultCode, message string) *pluginv1.WatchSyncFault {
@@ -28,7 +34,7 @@ func reconnectFault(message string) *pluginv1.WatchSyncFault {
 }
 
 func rateLimitedFault(delay time.Duration) *pluginv1.WatchSyncFault {
-	fault := newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_RATE_LIMITED, "BetaSeries demande de ralentir")
+	fault := newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_RATE_LIMITED, slowDownText)
 	fault.RetryAfter = durationpb.New(delay)
 	return fault
 }
@@ -43,7 +49,7 @@ func faultOf(err error) *pluginv1.WatchSyncFault {
 	case failureRateLimited:
 		return rateLimitedFault(failure.retryAfter)
 	case failureUnavailable:
-		return temporaryFault("BetaSeries est injoignable")
+		return temporaryFault(unreachableText)
 	default:
 		return temporaryFault(fmt.Sprintf("BetaSeries n'a pas pu traiter cet élément (code %d)", failure.code))
 	}
