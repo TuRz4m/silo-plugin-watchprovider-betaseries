@@ -189,3 +189,61 @@ func TestManyArchivesAreSplitIntoPages(t *testing.T) {
 		t.Errorf("bad page token = %v", code)
 	}
 }
+
+// Silo keeps the later of a drop and a watch. Without a date, a show archived long
+// ago and watched in Silo since would be hidden.
+func TestArchivesCarryTheirDate(t *testing.T) {
+	fake, server := newArchives(t)
+	fake.events = []map[string]any{
+		{"type": "archive", "ref_id": 1, "date": "2026-07-01 21:00:00"}, // the latest first
+		{"type": "unarchive", "ref_id": 1, "date": "2026-06-01 21:00:00"},
+		{"type": "archive", "ref_id": "1", "date": "2026-05-01 21:00:00"},
+		{"type": "markas", "ref_id": 2, "date": "2026-04-01 21:00:00"},
+		{"type": "archive", "ref_id": nil, "date": 7},
+	}
+	items, _, pages := syncKindAs(t, server, withSettings(settingFollowArchives), droppedKind, "", 1)
+	if pages != 2 || len(items) != 2 {
+		t.Fatalf("%d items on %d pages", len(items), pages)
+	}
+	if at := items[0].GetDropped().GetListedAt().AsTime().Format("2006-01-02T15:04:05Z07:00"); at != "2026-07-01T19:00:00Z" {
+		t.Errorf("archived at %s, want 21:00 in Paris", at)
+	}
+	if items[1].GetDropped().GetListedAt() != nil {
+		t.Errorf("an unknown date is given: %v", items[1])
+	}
+	asked := fake.received("GET /timeline/member")
+	if len(asked) != 1 || asked[0].values.Get("id") != "4242" || asked[0].values.Get("types") != "archive" {
+		t.Errorf("asked %v", asked)
+	}
+}
+
+func TestAFailedTimelineOnlyLosesDates(t *testing.T) {
+	for _, reply := range []answer{{500, ""}, {503, ""}, {400, `{"errors":[{"code":3001}]}`}, {200, `{"events":{}}`}, {200, `{}`}} {
+		fake, server := newArchives(t)
+		fake.reply("GET /timeline/member", reply.status, reply.body)
+		got, last := syncDropped(t, server, "")
+		wantDropped(t, reply.body, got, "bs:show:1", "bs:show:2")
+		if !last.GetCompleteSnapshot() {
+			t.Errorf("%v: the list is no longer complete", reply)
+		}
+	}
+	for status, want := range map[int]pluginv1.WatchSyncFaultCode{429: rateLimited, 401: pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_INVALID_CREDENTIAL} {
+		fake, server := newArchives(t)
+		fake.reply("GET /timeline/member", status, "")
+		response := listKindAs(server, withSettings(settingFollowArchives), droppedKind, "", "", 50)
+		if response.GetFault().GetCode() != want {
+			t.Errorf("%d: %v", status, response)
+		}
+	}
+}
+
+func TestNoDateIsReadForEmptyArchives(t *testing.T) {
+	fake, server := newArchives(t)
+	fake.shows = fake.shows[3:]
+	if got, last := syncDropped(t, server, ""); len(got) != 0 || !last.GetCompleteSnapshot() {
+		t.Errorf("got %v, complete: %v", got, last.GetCompleteSnapshot())
+	}
+	if asked := fake.received("GET /timeline/member"); len(asked) != 0 {
+		t.Errorf("asked %v", asked)
+	}
+}

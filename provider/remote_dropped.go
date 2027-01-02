@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // droppedCheckpoint is the cursor of the abandoned shows: the archived ones that
@@ -22,6 +23,7 @@ type droppedPlan struct {
 	Next       droppedCheckpoint `json:"next"`
 	IsComplete bool              `json:"complete"`
 	Left       []knownTitle      `json:"left"`
+	Dates      map[string]string `json:"dates,omitempty"` // of the archiving, by key
 }
 
 // droppedPage gives the archived shows that are not finished. Silo ends the drops
@@ -46,7 +48,7 @@ func (s *Server) droppedPage(ctx context.Context, conn connection, request *plug
 	response := &pluginv1.WatchSyncListRemoteStateResponse{CompleteSnapshot: plan.IsComplete}
 	for _, show := range plan.Left[:count] {
 		response.Items = append(response.Items, &pluginv1.WatchSyncRemoteState{
-			ProviderItemKey: show.Key, Media: show.media(), Dropped: &pluginv1.WatchSyncRemoteListState{},
+			ProviderItemKey: show.Key, Media: show.media(), Dropped: droppedSince(plan.Dates[show.Key]),
 		})
 	}
 	if plan.Left = plan.Left[count:]; len(plan.Left) > 0 {
@@ -72,14 +74,27 @@ func (s *Server) planDropped(ctx context.Context, conn connection, cursor string
 	if err != nil {
 		return droppedPlan{}, err
 	}
-	if _, err := s.fetchMember(ctx, conn); err != nil {
-		return droppedPlan{}, err
-	}
 	dropped, finished := sortArchives(shows, previous.Finished)
 	if !isComplete {
 		finished = withMissing(finished, previous.Finished)
 	}
-	return droppedPlan{Next: droppedCheckpoint{MemberID: account.ID, Finished: finished}, IsComplete: isComplete, Left: dropped}, nil
+	plan := droppedPlan{Next: droppedCheckpoint{MemberID: account.ID, Finished: finished}, IsComplete: isComplete, Left: dropped}
+	if len(dropped) > 0 {
+		if plan.Dates, err = s.archiveDates(ctx, conn, account.ID); err != nil {
+			return droppedPlan{}, err
+		}
+	}
+	_, err = s.fetchMember(ctx, conn)
+	return plan, err
+}
+
+// droppedSince leaves an unknown date out. Silo then uses the time of the sync.
+func droppedSince(date string) *pluginv1.WatchSyncRemoteListState {
+	at, isKnown := parseWatchDate(date)
+	if !isKnown {
+		return &pluginv1.WatchSyncRemoteListState{}
+	}
+	return &pluginv1.WatchSyncRemoteListState{ListedAt: timestamppb.New(at)}
 }
 
 // sortArchives tells the archived shows that the member abandoned from those that

@@ -70,6 +70,7 @@ type fakeBetaSeries struct {
 	// unarchivesOnWatch takes a show out of the archives when it is watched. It is
 	// not known whether BetaSeries does.
 	unarchivesOnWatch bool
+	events            []map[string]any // the member's timeline, latest first
 	// intercept can answer in place of the API. n counts the calls to a route.
 	intercept func(route string, values url.Values, n int) *answer
 	header    http.Header
@@ -129,6 +130,8 @@ func (f *fakeBetaSeries) answer(route string, values url.Values) *answer {
 			return success("episodes", []any{episode})
 		}
 		return success("episodes", []any{})
+	case "GET /timeline/member":
+		return success("events", append([]map[string]any{}, f.events...))
 	case "POST /episodes/watched":
 		if f.watchEpisode(values) {
 			return success("episode", map[string]any{})
