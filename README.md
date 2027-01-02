@@ -33,10 +33,11 @@ La synchronisation a lieu toutes les heures. Ce que vous terminez, ajoutez ou no
 
 ## Ce qui n'est pas possible
 
-BetaSeries propose aussi des sous-titres et des collections, mais Silo ne permet pas encore à cette extension de les utiliser :
+BetaSeries propose aussi des sous-titres et des collections, mais Silo ne permet pas encore à cette extension de les utiliser, ni d'afficher le logo du site :
 
 - **Les sous-titres :** Silo les cherche uniquement sur OpenSubtitles, SubDL et SubSource, et une extension ne peut pas ajouter d'autre source. Une [proposition](https://github.com/Silo-Server/silo-plugin-sdk/issues/51) existe pour le permettre. BetaSeries n'a de toute façon des sous-titres que pour les épisodes, pas pour les films.
 - **Les collections :** Silo peut remplir une collection à partir de listes de services qu'il connaît déjà, comme MDBList ou TMDB, mais pas à partir de celles d'une extension comme celle-ci.
+- **Le logo à côté de la note des membres :** Silo affiche le nom des sources en texte. Seule TMDB a son logo.
 
 Ces limites viennent de Silo, pas du service de connexion : utiliser votre propre clé n'y change rien.
 
@@ -84,10 +85,14 @@ Silo chiffre l'accès à votre compte, et l'extension ne l'écrit jamais dans le
 
 ## Afficher la note des membres
 
-Silo peut afficher la note moyenne des membres de BetaSeries sur la page de chaque film et série, par exemple 4,7 sur 5. Elle est la même pour tous les profils et n'a pas de rapport avec vos propres notes. Les épisodes n'en ont pas. Un administrateur doit l'activer :
+Silo peut afficher la note moyenne des membres de BetaSeries sur la page de chaque film et série, par exemple 4,5 sur 5, à côté de celles de TMDB et d'IMDb. Elle est la même pour tous les profils et n'a pas de rapport avec vos propres notes. Les épisodes n'en ont pas.
 
-1. Dans les paramètres de chaque bibliothèque concernée, cochez **BetaSeries** sous **Priorité des fournisseurs**, pour les films et pour les séries. Gardez-le sous votre fournisseur principal. S'il n'est pas dans la liste, voyez [plus bas](#en-cas-de-problème).
-2. Dans les paramètres **Bibliothèque et métadonnées** de Silo, activez **BetaSeries** sous **Notes**. Silo affiche au plus trois notes par titre, dont celles d'IMDb et de TMDB.
+Elle est désactivée par défaut. Pour l'activer, un administrateur doit faire ces deux réglages :
+
+1. **Ajouter BetaSeries aux métadonnées de la bibliothèque.** Dans l'administration de Silo, ouvrez **Bibliothèques**, puis les paramètres de la bibliothèque. Sous **Priorité des fournisseurs**, cochez **betaseries** au niveau des séries ou des films, laissez-le en dernier, puis enregistrez. Recommencez pour chaque bibliothèque voulue. S'il n'est pas dans la liste, voyez [plus bas](#en-cas-de-problème).
+2. **Afficher la note.** Dans les paramètres **Bibliothèque et métadonnées**, activez **BetaSeries** sous **Notes**. Silo affiche au plus trois notes par titre, dont celles d'IMDb et de TMDB.
+
+Pour voir la note d'un titre sans attendre, ouvrez sa page et choisissez **Actualiser les métadonnées** dans son menu.
 
 Les titres déjà présents reçoivent leur note peu à peu, grâce à la tâche **Enrichissement groupé des métadonnées** : au plus 120 titres par minute, et moins pendant une analyse de la bibliothèque. Ensuite, une note change quand Silo actualise le titre.
 
