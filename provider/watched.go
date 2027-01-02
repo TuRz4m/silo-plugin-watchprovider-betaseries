@@ -158,15 +158,15 @@ func (s *Server) findEpisode(ctx context.Context, current *batch, media *pluginv
 			return episode, nil
 		}
 	}
-	return s.findEpisodeByNumber(ctx, current.conn, media, tvdbID != "")
+	return s.findEpisodeByNumber(ctx, current.conn, media, tvdbID)
 }
 
-// findEpisodeByNumber skips an episode that has a TVDB ID if hasTVDBID says that
-// the wanted one has another: the two sites then count episodes differently.
-func (s *Server) findEpisodeByNumber(ctx context.Context, conn connection, media *pluginv1.WatchSyncMedia, hasTVDBID bool) (title, error) {
+// findEpisodeByNumber skips an episode whose TVDB ID is not the wanted one, if
+// there is one: the two sites then count episodes differently.
+func (s *Server) findEpisodeByNumber(ctx context.Context, conn connection, media *pluginv1.WatchSyncMedia, tvdbID string) (title, error) {
 	showID := media.GetSeriesExternalIds()["tvdb"]
 	if !numericIDPattern.MatchString(showID) || media.GetEpisodeNumber() <= 0 {
-		if hasTVDBID {
+		if tvdbID != "" {
 			return title{}, errUnknownEpisode
 		}
 		return title{}, errMissingEpisodeID
@@ -182,7 +182,8 @@ func (s *Server) findEpisodeByNumber(ctx context.Context, conn connection, media
 		return title{}, err
 	}
 	for _, episode := range answer.Episodes {
-		if episode.ID != 0 && episode.Season == season && episode.Episode == number && (!hasTVDBID || episode.TVDBID == 0) {
+		isOther := tvdbID != "" && episode.TVDBID != 0 && strconv.Itoa(episode.TVDBID) != tvdbID
+		if episode.ID != 0 && episode.Season == season && episode.Episode == number && !isOther {
 			return episode.title(), nil
 		}
 	}
@@ -241,6 +242,7 @@ func (s *Server) findMovieBy(ctx context.Context, conn connection, queries []url
 	if len(queries) == 0 {
 		return title{}, errMissingMovieID
 	}
+	notFound := error(errUnknownMovie)
 	for _, query := range queries {
 		var answer struct {
 			Movie struct {
@@ -265,8 +267,11 @@ func (s *Server) findMovieBy(ctx context.Context, conn connection, queries []url
 				firstWatch: string(user.Date), rewatches: user.Rewatch,
 			}, nil
 		}
+		if err == nil {
+			notFound = &apiFailure{kind: failureItem} // for an unknown movie, BetaSeries answers with an error
+		}
 	}
-	return title{}, errUnknownMovie
+	return title{}, notFound
 }
 
 func episodeTVDBID(media *pluginv1.WatchSyncMedia) string {

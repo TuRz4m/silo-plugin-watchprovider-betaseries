@@ -350,10 +350,14 @@ func TestATitleNoLongerWatchedKeepsItsRewatch(t *testing.T) {
 	for reading, want := range map[string]pluginv1.WatchSyncApplyStatus{
 		`{"episodes":[{"id":502,"user":{"seen":false}}],"errors":[]}`: retry,
 		`{"episodes":[],"errors":[{"code":4001,"text":""}]}`:          retry,
+		"": retry, // HTTP 400
 	} {
 		fake, server := newRewatcher(t)
 		fake.intercept = func(route string, values url.Values, _ int) *answer {
 			if route == "GET /episodes/display" && values.Has("id") {
+				if reading == "" {
+					return apiError("4001")
+				}
 				return &answer{200, reading}
 			}
 			return nil

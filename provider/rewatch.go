@@ -57,7 +57,7 @@ func (s *Server) sendRewatch(ctx context.Context, current *batch, id int, event 
 	defer s.lockMember(current.conn)()
 	isMovie := event.GetMedia().GetMediaType() == pluginv1.WatchSyncMediaType_WATCH_SYNC_MEDIA_TYPE_MOVIE
 	known, err := s.readPlays(ctx, current.conn, isMovie, id)
-	isGone := errors.Is(err, errUnknownEpisode) || errors.Is(err, errUnknownMovie)
+	isGone := errors.Is(err, errUnknownEpisode) || errors.Is(err, errUnknownMovie) || asFailure(err).kind == failureNotFound
 	if err != nil && !isGone {
 		return false, err
 	}

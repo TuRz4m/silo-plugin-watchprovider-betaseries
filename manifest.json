@@ -131,7 +131,7 @@
           {
             "key": "send_rewatches",
             "label": "Envoyer les revisionnages (membres du club)",
-            "description": "Quand vous regardez à nouveau, un autre jour, un film ou un épisode déjà vu sur BetaSeries, ce revisionnage y est ajouté avec sa date. BetaSeries les réserve aux membres de son club : sans abonnement, ce réglage n'a aucun effet. Ce que vous avez revu avant la connexion, ou que Silo a déjà synchronisé, n'est pas envoyé.",
+            "description": "Quand vous regardez à nouveau, un autre jour, un film ou un épisode déjà vu sur BetaSeries, ce revisionnage y est ajouté avec sa date. BetaSeries réserve les revisionnages aux membres de son club : sans abonnement, ce réglage n'a aucun effet. Ce que vous avez revu avant la connexion, ou que Silo a déjà synchronisé, n'est pas envoyé.",
             "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
             "default_value": false
           },

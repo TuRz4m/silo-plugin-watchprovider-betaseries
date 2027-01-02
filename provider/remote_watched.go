@@ -140,9 +140,12 @@ func (s *Server) readShow(ctx context.Context, conn connection, plan readPlan, r
 
 // readMovies returns up to room watched movies.
 func (s *Server) readMovies(ctx context.Context, conn connection, plan readPlan, room int) ([]*pluginv1.WatchSyncRemoteState, readPlan, error) {
-	movies, _, err := s.fetchMovies(ctx, conn, stateWatched, plan.MovieStart, room, url.Values{})
+	movies, total, err := s.fetchMovies(ctx, conn, stateWatched, plan.MovieStart, room, url.Values{})
 	if err != nil {
 		return nil, plan, err
+	}
+	if len(movies) == 0 && total == noTotal {
+		return nil, plan, &apiFailure{kind: failureItem} // an error, not the end of the list
 	}
 	var items []*pluginv1.WatchSyncRemoteState
 	for _, movie := range movies {
