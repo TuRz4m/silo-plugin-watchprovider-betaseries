@@ -12,26 +12,20 @@ import (
 	"time"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
+
+	"github.com/TuRz4m/silo-plugin-watchprovider-betaseries/internal/betalogin"
 )
 
-// relayURL is the login relay, which holds the app's secret. Its code is in the
-// relay folder of this repository.
+// relayURL is the login relay used unless the extension's settings say
+// otherwise. It holds the app's secret. Its code is in the relay folder of this
+// repository.
 const (
 	relayURL            = "https://silo-sync.zzcraft.net"
 	maxRelayAnswerBytes = 16 << 10
 )
 
-// deviceLogin is a started login, as the relay returns it.
-type deviceLogin struct {
-	DeviceCode      string `json:"device_code"`
-	UserCode        string `json:"user_code"`
-	VerificationURL string `json:"verification_url"`
-	ExpiresIn       int    `json:"expires_in"`
-	Interval        int    `json:"interval"`
-}
-
-func (l deviceLogin) complete() bool {
-	return l.DeviceCode != "" && l.UserCode != "" && isBetaSeriesPage(l.VerificationURL)
+func isComplete(login betalogin.DeviceLogin) bool {
+	return login.DeviceCode != "" && login.UserCode != "" && isBetaSeriesPage(login.VerificationURL)
 }
 
 // loginStatus is the progress of a login. The token and the app's public key
@@ -47,17 +41,17 @@ type relayClient struct {
 	baseURL string
 }
 
-func newRelayClient() *relayClient {
-	return &relayClient{http: newHTTPClient(), baseURL: relayURL}
+func newRelayClient(baseURL string) *relayClient {
+	return &relayClient{http: newHTTPClient(), baseURL: baseURL}
 }
 
-func (c *relayClient) startLogin(ctx context.Context) (deviceLogin, *pluginv1.WatchSyncFault) {
-	var login deviceLogin
+func (c *relayClient) startLogin(ctx context.Context) (betalogin.DeviceLogin, *pluginv1.WatchSyncFault) {
+	var login betalogin.DeviceLogin
 	if fault := c.post(ctx, "/v1/device", struct{}{}, &login); fault != nil {
-		return deviceLogin{}, fault
+		return betalogin.DeviceLogin{}, fault
 	}
-	if !login.complete() {
-		return deviceLogin{}, relayUnavailable()
+	if !isComplete(login) {
+		return betalogin.DeviceLogin{}, relayUnavailable()
 	}
 	return login, nil
 }
@@ -109,7 +103,7 @@ func relayFault(response *http.Response, body []byte) *pluginv1.WatchSyncFault {
 	switch answer.Error {
 	case "private":
 		return newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_PERMISSION_DENIED,
-			"Le service de connexion est privé et n'accepte pas ce serveur Silo")
+			"Le service de connexion est privé et n'accepte pas ce serveur Silo. Un administrateur peut saisir sa propre clé BetaSeries dans les paramètres de l'extension")
 	case "rate_limited":
 		return rateLimitedFault(parseRetryAfter(response.Header.Get("Retry-After"), time.Now()))
 	default:

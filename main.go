@@ -16,7 +16,9 @@ var manifestJSON []byte
 var version string
 
 func main() {
+	login := provider.NewDeviceAuthorization()
 	runtime.ServeManifestWithOptions(manifestJSON, version,
 		runtime.CapabilityServers{WatchSyncProvider: provider.NewServer()},
-		runtime.WithWatchSyncDeviceAuthorization(provider.NewDeviceAuthorization()))
+		runtime.WithWatchSyncDeviceAuthorization(login),
+		runtime.WithConfigurationChecks(login.ConfigurationCheck()))
 }

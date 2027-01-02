@@ -24,10 +24,16 @@ const (
 	forbidden = pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_PERMISSION_DENIED
 )
 
-// newLogin connects the login service to a relay that always answers the same.
-func newLogin(t *testing.T, status int, body string, received *[]string) *DeviceAuthorization {
+// loginUnderTest is the login service with the extension's settings.
+type loginUnderTest struct {
+	*DeviceAuthorization
+	config *pluginv1.WatchSyncProviderConfig
+}
+
+// newFakeSite answers every call the same way and records it.
+func newFakeSite(t *testing.T, status int, body string, received *[]string) string {
 	t.Helper()
-	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if received != nil {
 			data, _ := io.ReadAll(r.Body)
 			*received = append(*received, r.Method+" "+r.URL.Path+" "+string(data))
@@ -36,26 +42,27 @@ func newLogin(t *testing.T, status int, body string, received *[]string) *Device
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(body))
 	}))
-	t.Cleanup(relay.Close)
+	t.Cleanup(site.Close)
+	return site.URL
+}
+
+// newLogin connects the login service to a relay that always answers the same.
+func newLogin(t *testing.T, status int, body string, received *[]string) loginUnderTest {
+	t.Helper()
 	login := NewDeviceAuthorization()
-	login.relay.baseURL = relay.URL
+	login.apiURL = "http://127.0.0.1:1" // the relay way must not call BetaSeries
 	login.now = func() time.Time { return connectedAt }
-	return login
+	return loginUnderTest{login, serviceConfig(newFakeSite(t, status, body, received))}
 }
 
-func start(t *testing.T, login *DeviceAuthorization) *pluginv1.WatchSyncDeviceAuthorizationServiceStartResponse {
-	t.Helper()
-	response, err := login.Start(t.Context(), &pluginv1.WatchSyncDeviceAuthorizationServiceStartRequest{CapabilityId: capabilityID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return response
+func serviceConfig(address string) *pluginv1.WatchSyncProviderConfig {
+	return &pluginv1.WatchSyncProviderConfig{Values: map[string]string{settingServiceURL: address}}
 }
 
-func poll(t *testing.T, login *DeviceAuthorization, state string) *pluginv1.WatchSyncDeviceAuthorizationServicePollResponse {
+func start(t *testing.T, login loginUnderTest) *pluginv1.WatchSyncDeviceAuthorizationServiceStartResponse {
 	t.Helper()
-	response, err := login.Poll(t.Context(), &pluginv1.WatchSyncDeviceAuthorizationServicePollRequest{
-		CapabilityId: capabilityID, ProviderState: []byte(state),
+	response, err := login.Start(t.Context(), &pluginv1.WatchSyncDeviceAuthorizationServiceStartRequest{
+		CapabilityId: capabilityID, ProviderConfig: login.config,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -63,12 +70,38 @@ func poll(t *testing.T, login *DeviceAuthorization, state string) *pluginv1.Watc
 	return response
 }
 
+// state is what Silo keeps of a login started with these settings.
+func (l loginUnderTest) state(deviceCode string) []byte {
+	settings, err := readLoginSettings(configValues(l.config))
+	if err != nil {
+		panic(err)
+	}
+	return []byte(encode(startedLogin{With: settings.id(), DeviceCode: deviceCode}))
+}
+
+func pollState(t *testing.T, login loginUnderTest, state []byte) *pluginv1.WatchSyncDeviceAuthorizationServicePollResponse {
+	t.Helper()
+	response, err := login.Poll(t.Context(), &pluginv1.WatchSyncDeviceAuthorizationServicePollRequest{
+		CapabilityId: capabilityID, ProviderConfig: login.config, ProviderState: state,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response
+}
+
+func poll(t *testing.T, login loginUnderTest) *pluginv1.WatchSyncDeviceAuthorizationServicePollResponse {
+	t.Helper()
+	return pollState(t, login, login.state("device-code"))
+}
+
 func TestStartShowsTheCode(t *testing.T) {
 	var received []string
-	response := start(t, newLogin(t, 200, loginAnswer, &received))
+	login := newLogin(t, 200, loginAnswer, &received)
+	response := start(t, login)
 	if response.GetFault() != nil || response.GetUserCode() != "955-247" ||
 		response.GetVerificationUrl() != "https://www.betaseries.com/device" ||
-		string(response.GetProviderState()) != "device-code" ||
+		string(response.GetProviderState()) != string(login.state("device-code")) ||
 		response.GetPollingInterval().AsDuration() != 5*time.Second ||
 		!response.GetExpiresAt().AsTime().Equal(connectedAt.Add(30*time.Minute)) {
 		t.Fatalf("got %v", response)
@@ -104,7 +137,7 @@ func TestPollStatuses(t *testing.T) {
 		`{"status":"pending"}`: pending, `{"status":"denied"}`: denied, `{"status":"expired"}`: expired,
 	} {
 		var received []string
-		response := poll(t, newLogin(t, 200, body, &received), "device-code")
+		response := poll(t, newLogin(t, 200, body, &received))
 		if response.GetStatus() != want || response.GetFault() != nil || response.GetCredentials() != nil {
 			t.Errorf("%s: got %v", body, response)
 		}
@@ -115,7 +148,7 @@ func TestPollStatuses(t *testing.T) {
 }
 
 func TestPollReturnsWorkingCredentials(t *testing.T) {
-	response := poll(t, newLogin(t, 200, `{"status":"authorized","access_token":"`+testToken+`","client_id":"`+testClientID+`"}`, nil), "device-code")
+	response := poll(t, newLogin(t, 200, `{"status":"authorized","access_token":"`+testToken+`","client_id":"`+testClientID+`"}`, nil))
 	if response.GetStatus() != authorized || response.GetFault() != nil {
 		t.Fatalf("got %v", response.GetFault())
 	}
@@ -146,7 +179,7 @@ func TestRelayFailures(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			login := newLogin(t, c.status, c.body, nil)
-			polled := poll(t, login, "device-code")
+			polled := poll(t, login)
 			if polled.GetFault().GetCode() != c.want || polled.GetStatus() != noStatus || polled.GetCredentials() != nil {
 				t.Errorf("poll: got %v", polled)
 			}
@@ -162,18 +195,15 @@ func TestRelayFailures(t *testing.T) {
 
 func TestLoginChecksItsInput(t *testing.T) {
 	login := newLogin(t, 200, loginAnswer, nil)
-	if got := poll(t, login, "").GetFault().GetCode(); got != badRequest {
-		t.Errorf("empty state: %v", got)
+	// Before beta 9, the state was the device code alone.
+	for _, state := range []string{"", "device-code", "{}"} {
+		if got := pollState(t, login, []byte(state)).GetFault().GetCode(); got != badRequest {
+			t.Errorf("state %q: %v", state, got)
+		}
 	}
 	started, _ := login.Start(t.Context(), &pluginv1.WatchSyncDeviceAuthorizationServiceStartRequest{CapabilityId: "trakt"})
 	polled, _ := login.Poll(t.Context(), &pluginv1.WatchSyncDeviceAuthorizationServicePollRequest{CapabilityId: "trakt", ProviderState: []byte("x")})
 	if started.GetFault().GetCode() != badRequest || polled.GetFault().GetCode() != badRequest {
 		t.Errorf("other capability: %v %v", started, polled)
-	}
-}
-
-func TestPublicRelayAddressIsHTTPS(t *testing.T) {
-	if !strings.HasPrefix(NewDeviceAuthorization().relay.baseURL, "https://") {
-		t.Fatal("tokens travel through the relay, so it must use HTTPS")
 	}
 }
