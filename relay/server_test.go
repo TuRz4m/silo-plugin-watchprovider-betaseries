@@ -116,6 +116,7 @@ func TestTokenStatuses(t *testing.T) {
 		want   string
 	}{
 		"pending":    {400, `{"errors":[{"code":2001,"text":"waiting"}]}`, "pending"},
+		"refused":    {400, `{"errors":[{"code":2001,"text":"Données d'identification incorrectes."}]}`, "pending"},
 		"expired":    {400, `{"errors":[{"code":4003,"text":"expired"}]}`, "expired"},
 		"denied":     {400, `{"errors":[{"code":4004,"text":"denied"}]}`, "denied"},
 		"authorized": {200, `{"access_token":"` + testToken + `","token_type":"bearer"}`, "authorized"},

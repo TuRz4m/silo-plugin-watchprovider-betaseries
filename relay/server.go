@@ -11,9 +11,12 @@ import (
 	"regexp"
 	"strconv"
 	"time"
+
+	"github.com/TuRz4m/silo-plugin-watchprovider-betaseries/internal/betalogin"
 )
 
 const (
+	userAgent       = "silo-betaseries-relay"
 	limitWindow     = time.Minute
 	maxRequestBytes = 1 << 10
 )
@@ -39,20 +42,25 @@ var deviceCodePattern = regexp.MustCompile(`^[!-~]{8,512}$`)
 type server struct {
 	access  AccessList
 	trusted []netip.Prefix
-	login   *loginClient
-	log     *slog.Logger
+	login   *betalogin.Client
+	// clientID is the app's public key, which the plugin needs for every call.
+	clientID string
+	log      *slog.Logger
 }
 
 // NewHandler returns the relay's routes: one starts a login, one finishes it,
 // and one reports that the relay is running.
 func NewHandler(config Config, log *slog.Logger) http.Handler {
-	return newHandler(config, log, betaSeriesURL)
+	return newHandler(config, log, "")
 }
 
 func newHandler(config Config, log *slog.Logger, baseURL string) http.Handler {
 	s := &server{
 		access: config.Access, trusted: config.TrustedProxies,
-		login: newLoginClient(config, baseURL), log: log,
+		login: betalogin.New(betalogin.Options{
+			ClientID: config.ClientID, ClientSecret: config.ClientSecret, UserAgent: userAgent, BaseURL: baseURL,
+		}),
+		clientID: config.ClientID, log: log,
 	}
 	mux := http.NewServeMux()
 	mux.Handle("POST /v1/device", s.guard(newLimiter(deviceLimits, limitWindow, time.Now), s.device))
@@ -99,7 +107,7 @@ func (s *server) guard(limits *limiter, next http.HandlerFunc) http.Handler {
 }
 
 func (s *server) device(w http.ResponseWriter, r *http.Request) {
-	login, err := s.login.startDevice(r.Context())
+	login, err := s.login.Start(r.Context())
 	if err != nil {
 		s.upstreamFailed(w, "could not start a login", err)
 		return
@@ -114,16 +122,20 @@ func (s *server) token(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusBadRequest, errorInvalidRequest)
 		return
 	}
-	status, token, err := s.login.exchange(r.Context(), code)
+	status, token, err := s.login.Exchange(r.Context(), code)
 	if err != nil {
 		s.upstreamFailed(w, "could not finish a login", err)
 		return
 	}
-	answer := map[string]string{"status": status}
-	if status == statusAuthorized {
-		answer = map[string]string{"status": status, "access_token": token, "client_id": s.login.clientID}
+	if status == betalogin.StatusRefused {
+		// Plugins before this status was known keep waiting until the code expires.
+		status = betalogin.StatusPending
 	}
-	if status != statusPending {
+	answer := map[string]string{"status": status}
+	if status == betalogin.StatusAuthorized {
+		answer = map[string]string{"status": status, "access_token": token, "client_id": s.clientID}
+	}
+	if status != betalogin.StatusPending {
 		s.log.Info("login finished", "status", status)
 	}
 	s.reply(w, http.StatusOK, answer)
