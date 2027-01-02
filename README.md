@@ -2,7 +2,10 @@
 
 Une extension [Silo](https://github.com/Silo-Server/silo-server) qui synchronise chaque profil avec son compte [BetaSeries](https://www.betaseries.com) et affiche la note moyenne que les membres du site donnent à vos films et séries.
 
-> **Version 0.3.0, en test.** La connexion passe par un petit service qui, pour l'instant, n'accepte que les serveurs Silo de l'auteur. Sur un autre serveur, utilisez [votre propre clé BetaSeries](#utiliser-votre-propre-clé). La version publique reste la [0.2.0](https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries/tree/v0.2.0), qui utilise le webhook Plex de BetaSeries.
+> **Deux versions existent.**
+>
+> - La **0.2.0** est la version publique. Elle envoie seulement ce que vous regardez, grâce au webhook Plex de BetaSeries : suivez [ses propres explications](https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries/blob/v0.2.0/README.fr.md).
+> - La **0.3.0**, décrite sur cette page, est encore en test. Sa connexion passe par un petit service qui, pour l'instant, n'accepte que les serveurs Silo de l'auteur : sur un autre serveur, il faut [votre propre clé BetaSeries](#utiliser-votre-propre-clé).
 
 ## Ce qui est synchronisé
 
@@ -41,7 +44,7 @@ BetaSeries propose aussi des sous-titres et des collections, mais Silo ne permet
 
 Ces limites viennent de Silo, pas du service de connexion : utiliser votre propre clé n'y change rien.
 
-## Installer
+## Installer la version de test
 
 Il faut un accès administrateur à Silo, sous Linux (x86-64 ou ARM64), avec ou sans Docker.
 
@@ -52,16 +55,17 @@ Il faut un accès administrateur à Silo, sous Linux (x86-64 ou ARM64), avec ou 
    ```
 
 2. Installez **BetaSeries (beta)** depuis le même onglet. Silo l'affiche comme non signée, ce qui est normal pour une extension tierce.
+3. Si votre serveur n'est pas l'un de ceux de l'auteur, saisissez [votre propre clé](#utiliser-votre-propre-clé) avant de connecter un profil.
 
 Les nouvelles versions de test arrivent par le même catalogue. La version de test s'installe à côté de la version publique : ne connectez pas un même profil aux deux, ses visionnages seraient envoyés deux fois.
 
 ## Utiliser votre propre clé
 
-Par défaut, les profils se connectent grâce au [service de connexion](#le-service-de-connexion) de l'auteur. Vous pouvez vous en passer avec votre propre clé BetaSeries :
+Par défaut, les profils se connectent grâce au [service de connexion](#le-service-de-connexion) de l'auteur, réservé pour l'instant à ses propres serveurs. Sur un autre serveur, utilisez votre propre clé BetaSeries :
 
 1. Créez une clé sur [betaseries.com/compte/api](https://www.betaseries.com/compte/api), pour un projet personnel. Choisissez un nom sans « BetaSeries », que les conditions du site interdisent, et laissez l'adresse de retour (callback) vide. Vous obtenez une clé API et une clé secrète : il faut les deux.
 2. Dans l'administration de Silo, ouvrez les paramètres de l'extension. Sous **Connexion à BetaSeries**, choisissez **Ma propre clé BetaSeries** et collez les deux clés.
-3. Cliquez sur **Tester la connexion**, puis enregistrez. Le test contrôle la clé API. BetaSeries ne vérifie la clé secrète qu'à la connexion d'un profil : si elle est fausse, cette connexion échoue.
+3. Cliquez sur **Vérifier la connexion**, puis enregistrez. Le test contrôle la clé API. BetaSeries ne vérifie la clé secrète qu'à la connexion d'un profil : si elle est fausse, cette connexion échoue.
 
 Silo chiffre la clé secrète et ne l'affiche plus. L'extension ne l'envoie qu'à BetaSeries.
 
@@ -71,13 +75,15 @@ Ces réglages servent quand un profil se connecte, et pour lire les [notes des m
 
 ## Connecter un profil
 
-1. Ouvrez **Fournisseurs de suivi** dans les paramètres de votre profil et connectez **BetaSeries**. Un code s'affiche.
+1. Ouvrez **Fournisseurs de suivi** dans les paramètres de votre profil et connectez **BetaSeries (beta)**. Un code s'affiche.
 2. Ouvrez [betaseries.com/device](https://www.betaseries.com/device), connectez-vous à votre compte et saisissez le code.
-3. Revenez dans Silo et confirmez.
+3. Revenez dans Silo et cliquez sur **Je l'ai saisi**.
 
 L'historique déjà présent dans Silo n'est pas envoyé. Pour l'envoyer, activez **Envoyer l'ancien historique** juste après la connexion, avant la première synchronisation. Ensuite, il faut déconnecter le profil et le reconnecter.
 
-Vous pouvez aussi désactiver **Importer l'historique de visionnage** ou **Importer les notes**.
+Vous pouvez aussi désactiver **Importer l'historique de visionnage** ou **Importer les notes**. Pour ne plus envoyer ce que vous regardez, désactivez à la fois **Envoyer les changements de visionnage** et **Scrobbler la lecture**.
+
+Toutes ces options se trouvent sous **Paramètres**, dans la carte BetaSeries.
 
 Vos favoris, votre liste à voir et vos notes sont envoyés aussi. Les séries favorites ou à voir sont alors ajoutées à votre compte BetaSeries, et les films de la liste à voir y sont marqués « à voir ». Pour l'éviter, désactivez **Synchroniser les favoris**, **Synchroniser la liste à voir** ou **Envoyer les notes**.
 
@@ -96,7 +102,7 @@ Pour voir la note d'un titre sans attendre, ouvrez sa page et choisissez **Actua
 
 Les titres déjà présents reçoivent leur note peu à peu, grâce à la tâche **Enrichissement groupé des métadonnées** : au plus 120 titres par minute, et moins pendant une analyse de la bibliothèque. Ensuite, une note change quand Silo actualise le titre.
 
-Pour trouver ces notes, l'extension envoie les identifiants TMDB, IMDb ou TVDB de vos films et séries au [service de connexion](#le-service-de-connexion), ou directement à BetaSeries avec [votre propre clé](#utiliser-votre-propre-clé). Elle n'envoie ni titre, ni nom de fichier, ni nom de profil. Rien n'est envoyé tant que **BetaSeries** n'est pas coché sous **Priorité des fournisseurs**.
+Pour trouver ces notes, l'extension envoie les identifiants TMDB, IMDb ou TVDB de vos films et séries au [service de connexion](#le-service-de-connexion), ou directement à BetaSeries avec [votre propre clé](#utiliser-votre-propre-clé). Elle n'envoie ni titre, ni nom de fichier, ni nom de profil. Rien n'est envoyé tant que **betaseries** n'est pas coché sous **Priorité des fournisseurs**.
 
 ## Demander les titres qui manquent
 
@@ -104,12 +110,13 @@ Silo peut créer une demande pour chaque titre de votre liste à voir absent de 
 
 - Les demandes doivent être activées, ainsi que **Demander les titres ajoutés à une liste à voir** dans leurs paramètres. Chaque profil peut refuser avec **Demander les titres ajoutés à ma liste à voir**.
 - Dans les réglages BetaSeries du profil, trois options choisissent ce qui est demandé :
-  - **Demander les films absents de la bibliothèque** et **Demander les séries absentes de la bibliothèque**, activées par défaut. Si vous en désactivez une, un titre absent de ce type n'est pas demandé, mais ne rejoint pas non plus la liste à voir, même s'il arrive plus tard dans la bibliothèque. Pour le garder dans la liste, utilisez plutôt le réglage de Silo ci-dessus. Attention : le réactiver demande d'un coup les titres ajoutés entre-temps.
+  - **Demander les films absents de la bibliothèque** et **Demander les séries absentes de la bibliothèque**, activées par défaut. Si vous en désactivez une, un titre absent de ce type n'est pas demandé, mais ne rejoint pas non plus la liste à voir, même s'il arrive plus tard dans la bibliothèque. Pour le garder dans la liste, utilisez plutôt le réglage de Silo ci-dessus. Attention : la réactiver demande aussi les titres ajoutés entre-temps, dans la limite fixée par Silo.
   - **Ne pas demander ce qui est sur mes plateformes**, désactivée par défaut. Elle utilise les plateformes cochées dans votre compte BetaSeries. Un titre absent de la bibliothèque mais disponible sur l'une d'elles, même en partie, n'est ni demandé ni ajouté à la liste à voir. Il l'est s'il quitte vos plateformes, ou si vous désactivez l'option.
 - Ces options n'annulent aucune demande déjà faite. BetaSeries annonce parfois un film sur une plateforme avant qu'on puisse le regarder en France ; vous pouvez alors le demander vous-même dans Silo.
 - Les titres déjà présents à la première synchronisation rejoignent la liste à voir sans être demandés.
 - Les titres de votre liste à voir Silo absents de la bibliothèque et jamais demandés, par exemple ajoutés quand les demandes étaient désactivées, peuvent l'être après leur envoi sur BetaSeries, quelles que soient ces options.
-- Les demandes attendent votre accord, sauf si l'approbation automatique est activée.
+- Un administrateur doit accepter les demandes, sauf si l'approbation automatique est activée.
+- Silo limite le nombre de demandes de chaque compte, sauf pour les administrateurs. Au-delà, les titres sont demandés plus tard. Un administrateur peut changer cette **Limite de demandes**.
 
 ## Utiliser plusieurs serveurs Silo
 
@@ -123,7 +130,7 @@ Plusieurs serveurs peuvent partager le même compte BetaSeries : connectez le pr
 
 ## Venir de la version 0.2.0
 
-Connectez à nouveau chaque profil avec un code : l'URL du webhook ne sert plus. Pour envoyer aussi les visionnages que la 0.2.0 avait refusés parce qu'ils dataient d'avant la connexion, déconnectez d'abord le profil, puis activez **Envoyer l'ancien historique** dès qu'il est reconnecté.
+La version de test est une extension séparée. Installez-la, déconnectez le profil de **BetaSeries** (la 0.2.0), puis connectez-le à **BetaSeries (beta)** avec un code : l'URL du webhook ne sert plus. Pour envoyer aussi les visionnages que la 0.2.0 avait refusés parce qu'ils dataient d'avant la connexion, activez **Envoyer l'ancien historique** juste après. Une fois tous les profils passés à la nouvelle version, vous pouvez désinstaller la 0.2.0.
 
 Un visionnage envoyé par la 0.2.0 peut apparaître deux fois dans l'historique de Silo après l'import, si BetaSeries l'a enregistré à quelques secondes d'écart.
 
@@ -132,17 +139,17 @@ Un visionnage envoyé par la 0.2.0 peut apparaître deux fois dans l'historique 
 - **Synchroniser sans attendre une heure :** un administrateur peut lancer **Synchroniser les fournisseurs de suivi** dans **Tâches planifiées**. Cela synchronise tous les profils.
 - **Il manque un épisode :** BetaSeries le reconnaît à son identifiant TVDB, ou à celui de la série avec le numéro de l'épisode. Vérifiez qu'ils sont présents dans Silo.
 - **Il manque un film :** même chose avec son identifiant IMDb ou TMDB.
-- **Il manque une demande :** le titre doit avoir un identifiant TMDB sur BetaSeries.
+- **Il manque une demande :** le titre doit avoir un identifiant TMDB sur BetaSeries, et la limite de demandes du compte ne doit pas être atteinte.
 - **Un retrait de la liste à voir ne passe pas de l'autre côté :** Silo et BetaSeries doivent avoir le même identifiant IMDb pour ce titre. Sinon, retirez-le des deux côtés.
 - **« BetaSeries refuse cette connexion » :** déconnectez le profil, puis reconnectez-le. Pour ne pas perdre ce que vous avez vu entre-temps, activez aussitôt **Envoyer l'ancien historique** : ce qui est déjà vu sur BetaSeries n'est pas modifié.
-- **BetaSeries n'est pas sous « Priorité des fournisseurs » :** Silo n'ajoute pas une nouvelle source aux bibliothèques existantes quand il met l'extension à jour tout seul. Sur la page de l'extension, choisissez **Demander avant de mettre à jour** sous **Mises à jour**, puis installez la version suivante avec le bouton **Mettre à jour**. Vous pouvez ensuite revenir à la mise à jour automatique. Ne désinstallez pas l'extension : il faudrait reconnecter chaque profil.
+- **BetaSeries n'est pas sous « Priorité des fournisseurs » :** Silo n'ajoute pas une nouvelle source aux bibliothèques existantes quand il met l'extension à jour tout seul. Sur la page de l'extension, choisissez **Demander avant de mettre à jour** sous **Mises à jour**, puis installez la version suivante avec le bouton **Mettre à jour vers…**. Vous pouvez ensuite revenir à la mise à jour automatique. Ne désinstallez pas l'extension : il faudrait reconnecter chaque profil.
 - **Il manque la note des membres :** vérifiez les deux réglages décrits [plus haut](#afficher-la-note-des-membres), puis actualisez les métadonnées du titre. Il lui faut un identifiant TMDB ou IMDb pour un film, TVDB ou IMDb pour une série, et au moins un vote sur BetaSeries. Si vous hébergez votre propre service, mettez-le à jour : les anciennes versions ne donnent pas les notes.
 - **Silo refuse de réinitialiser les métadonnées d'un titre :** il refuse dès qu'une source cochée ne répond pas. Si c'est BetaSeries, réessayez quelques minutes plus tard, ou décochez-le le temps de la réinitialisation.
 - **« Le service de connexion est privé » :** ce service n'accepte pas votre serveur. Utilisez [votre propre clé](#utiliser-votre-propre-clé).
-- **Un profil n'arrive pas à se connecter :** un administrateur peut cliquer sur **Tester la connexion** dans les paramètres de l'extension pour en voir la raison. Avec votre propre clé, vérifiez aussi la clé secrète, que ce test ne contrôle pas.
+- **Un profil n'arrive pas à se connecter :** un administrateur peut cliquer sur **Vérifier la connexion** dans les paramètres de l'extension pour en voir la raison. Avec votre propre clé, vérifiez aussi la clé secrète, que ce test ne contrôle pas.
 
 ## Le service de connexion
 
-BetaSeries exige une clé secrète pour connecter un compte. Elle ne peut pas figurer dans une extension publique : un petit service, dans [relay/](relay/README.md), la garde et fait les connexions. Il lit aussi les [notes des membres](#afficher-la-note-des-membres), pour que l'extension n'ait pas besoin de la clé API tant qu'aucun profil n'est connecté. Il ne conserve que ces notes, 24 heures en mémoire, sans savoir qui les a demandées. Pour tout le reste, l'extension parle directement à BetaSeries. Avec [votre propre clé](#utiliser-votre-propre-clé), ce service n'est jamais appelé.
+BetaSeries exige une clé secrète pour connecter un compte. Elle ne peut pas figurer dans une extension publique : un petit service, dans [relay/](relay/README.md), la garde et fait les connexions. Il lit aussi les [notes des membres](#afficher-la-note-des-membres), car l'extension ne reçoit la clé API qu'à la connexion d'un profil. Il ne conserve que ces notes, 24 heures en mémoire, sans retenir qui les a demandées. L'accès à votre compte passe par lui au moment de la connexion, mais il ne le garde pas. Son journal contient l'adresse IP des serveurs qu'il refuse. Pour tout le reste, l'extension parle directement à BetaSeries. Avec [votre propre clé](#utiliser-votre-propre-clé), ce service n'est jamais appelé.
 
 Données fournies par [BetaSeries](https://www.betaseries.com). Sous licence [MIT](LICENSE). Projet indépendant de BetaSeries et de Silo.

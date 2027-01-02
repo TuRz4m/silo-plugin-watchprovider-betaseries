@@ -15,12 +15,21 @@ Le service n'écrit rien sur le disque. Il garde les notes 24 heures en mémoire
 
 Il faut Docker et un proxy HTTPS, comme nginx, Caddy ou Traefik.
 
+Récupérez d'abord le code :
+
+```sh
+git clone https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries.git
+cd silo-plugin-watchprovider-betaseries/relay
+```
+
 1. Dans ce dossier, copiez `.env.example` vers `.env` et remplissez-le :
 
    ```sh
    cp .env.example .env
    chmod 600 .env
    ```
+
+   Le service ne démarre pas si `RELAY_ALLOWED_IPS` est vide. Si vous ne connaissez pas encore l'adresse de votre serveur Silo, mettez `192.0.2.1`, une adresse qui n'existe pas, puis [trouvez la bonne](#choisir-qui-peut-lutiliser) une fois le service lancé.
 
 2. Lancez le service :
 
@@ -32,7 +41,7 @@ Il faut Docker et un proxy HTTPS, comme nginx, Caddy ou Traefik.
    Pour mettre à jour le service plus tard, lancez `git pull`, puis la même commande `docker compose up -d --build`.
 
 3. Dirigez votre adresse HTTPS vers `127.0.0.1:8020`, comme expliqué ci-dessous.
-4. Dans l'administration de Silo, indiquez cette adresse dans les paramètres de l'extension, sous **Adresse du service**, cliquez sur **Tester la connexion**, puis enregistrez. Ce test ne contrôle pas la clé secrète : si elle est fausse, un profil ne peut pas se connecter et le journal du service indique `BetaSeries refused a login`.
+4. Dans l'administration de Silo, indiquez cette adresse dans les paramètres de l'extension, sous **Adresse du service**, cliquez sur **Vérifier la connexion**, puis enregistrez. Ce test ne contrôle pas la clé secrète : si elle est fausse, un profil ne peut pas se connecter et le journal du service indique `BetaSeries refused a login`.
 
 Pour un seul serveur Silo, ce service n'est pas nécessaire : saisissez plutôt [votre propre clé](../README.md#utiliser-votre-propre-clé) dans l'extension.
 
@@ -53,7 +62,7 @@ Le proxy doit indiquer au service qui est le visiteur, dans l'en-tête `X-Forwar
   proxy_set_header X-Forwarded-For $remote_addr;
   ```
 
-Le service ne croit cet en-tête que s'il vient d'une adresse de `RELAY_TRUSTED_PROXIES`. Les visiteurs doivent passer par le proxy : le port 8020 ne doit pas être accessible depuis internet. Depuis un autre réseau, `curl http://votre-service.example:8020/healthz` doit échouer.
+Le service ne croit cet en-tête que s'il vient d'une adresse de `RELAY_TRUSTED_PROXIES`. Si le proxy est sur la même machine, tout ce qui tourne sur cette machine peut donc utiliser le service : n'y laissez que des programmes de confiance. Les visiteurs doivent passer par le proxy : le port 8020 ne doit pas être accessible depuis internet. Depuis un autre réseau, `curl http://votre-service.example:8020/healthz` doit échouer.
 
 ### Nginx Proxy Manager
 
