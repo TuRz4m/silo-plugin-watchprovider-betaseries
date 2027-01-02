@@ -102,6 +102,7 @@
         "import_watchlist": true,
         "export_watchlist": true,
         "remove_watchlist": true,
+        "sync_dropped": true,
         "import_favorites": true,
         "export_favorites": true,
         "remove_favorites": true,
@@ -169,6 +170,20 @@
             "description": "BetaSeries note sur 5 sans demi-point. Votre 7/10 y devient 3/5, puis 6/10 dans Silo, au lieu de 4/5, puis 8/10.",
             "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
             "default_value": false
+          },
+          {
+            "key": "follow_archives",
+            "label": "Relier les séries abandonnées à mes archives",
+            "description": "Une série que vous abandonnez dans Silo est archivée sur BetaSeries, et une série archivée sur BetaSeries est abandonnée dans Silo. Laissez aussi « Synchroniser les séries abandonnées » activé. Ce que vous abandonnez tant que ce réglage est désactivé ne sera pas envoyé plus tard.",
+            "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
+            "default_value": false
+          },
+          {
+            "key": "archive_finished_shows",
+            "label": "Archiver les séries terminées",
+            "description": "Quand vous voyez ou marquez comme vu dans Silo le dernier épisode d'une série terminée, elle est archivée sur BetaSeries. Une série encore en cours ne l'est pas. Celles que vous aviez déjà finies ne changent pas.",
+            "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
+            "default_value": false
           }
         ]
       }
@@ -205,7 +220,7 @@
   "presentation": {
     "display_name": "BetaSeries",
     "summary": "Synchronise ce que vous regardez, votre liste à voir, vos favoris et vos notes avec BetaSeries.",
-    "description_markdown": "Synchronise Silo avec [BetaSeries](https://www.betaseries.com), dans un compte propre à chaque profil :\n\n- les films et épisodes que vous terminez ou marquez comme vus dans Silo sont marqués comme vus sur BetaSeries, avec leur date ;\n- ce que vous avez vu sur BetaSeries est importé dans Silo ;\n- les films et séries ajoutés à vos favoris d'un côté le sont aussi de l'autre. Les retraits suivent si vous activez **Synchroniser les retraits des favoris** ;\n- votre liste à voir correspond à vos films à voir et aux séries de votre compte BetaSeries, sauf celles archivées. Les ajouts passent dans les deux sens, et les retraits aussi si vous activez **Synchroniser les retraits de la liste à voir** ;\n- vos notes de films et de séries passent dans les deux sens. BetaSeries note sur 5 sans demi-point : un 7/10 y devient 4/5, puis 8/10 dans Silo, ou 3/5, puis 6/10 avec **Arrondir les notes à l'inférieur**.\n\nAffiche aussi la note moyenne des membres de BetaSeries sur les films et séries, une fois activée par un administrateur.",
+    "description_markdown": "Synchronise Silo avec [BetaSeries](https://www.betaseries.com), dans un compte propre à chaque profil :\n\n- les films et épisodes que vous terminez ou marquez comme vus dans Silo sont marqués comme vus sur BetaSeries, avec leur date ;\n- ce que vous avez vu sur BetaSeries est importé dans Silo ;\n- les films et séries ajoutés à vos favoris d'un côté le sont aussi de l'autre. Les retraits suivent si vous activez **Synchroniser les retraits des favoris** ;\n- votre liste à voir correspond à vos films à voir et aux séries de votre compte BetaSeries, sauf celles archivées. Les ajouts passent dans les deux sens, et les retraits aussi si vous activez **Synchroniser les retraits de la liste à voir** ;\n- si vous le choisissez, les séries abandonnées dans Silo sont archivées sur BetaSeries, et inversement ;\n- vos notes de films et de séries passent dans les deux sens. BetaSeries note sur 5 sans demi-point : un 7/10 y devient 4/5, puis 8/10 dans Silo, ou 3/5, puis 6/10 avec **Arrondir les notes à l'inférieur**.\n\nAffiche aussi la note moyenne des membres de BetaSeries sur les films et séries, une fois activée par un administrateur.",
     "setup_markdown": "1. Dans Silo, ouvrez **Fournisseurs de suivi** dans les paramètres de votre profil et connectez **BetaSeries**. Un code s'affiche.\n2. Ouvrez [betaseries.com/device](https://www.betaseries.com/device), connectez-vous à votre compte et saisissez le code.\n3. Revenez dans Silo et confirmez.\n\nCe que vous avez vu dans Silo avant la connexion n'est pas envoyé. Pour l'envoyer, activez **Envoyer l'ancien historique** juste après la connexion, avant la première synchronisation.\n\nPar défaut, la connexion passe par le service de l'auteur de l'extension, qui n'accepte pour l'instant que ses propres serveurs. Un administrateur peut utiliser sa propre clé BetaSeries à la place, dans les paramètres de l'extension.\n\nPour afficher la note moyenne des membres, un administrateur active **BetaSeries** sous **Notes**, dans les paramètres **Bibliothèque et métadonnées** de Silo, et coche **betaseries** sous **Priorité des fournisseurs** dans les paramètres de chaque bibliothèque.",
     "homepage_url": "https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries",
     "source_url": "https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries",
