@@ -24,6 +24,10 @@ type knownTitle struct {
 	TVDBID looseInt `json:"tvdb,omitempty"`
 	IsShow bool     `json:"show,omitempty"`
 	Note   note     `json:"note,omitempty"`
+	// What follows is for shows, and is not kept in page tokens.
+	Archived  bool      `json:"-"`
+	Status    looseText `json:"-"`
+	Remaining maybeInt  `json:"-"`
 }
 
 // id returns the BetaSeries ID.
@@ -95,6 +99,11 @@ func (s *Server) knownShows(ctx context.Context, conn connection, path string) (
 			Shows []struct {
 				ID looseInt `json:"id"`
 				showDetails
+				Status looseText `json:"status"`
+				User   struct {
+					Archived  bool     `json:"archived"`
+					Remaining maybeInt `json:"remaining"`
+				} `json:"user"`
 				Notes notes `json:"notes"`
 			} `json:"shows"`
 			listEnd
@@ -106,6 +115,7 @@ func (s *Server) knownShows(ctx context.Context, conn connection, path string) (
 			found = append(found, knownTitle{
 				Key: keyOf(showKey, show.ID), IsShow: true, Title: show.Title, Year: show.Year,
 				IMDbID: show.IMDbID, TMDBID: show.TMDBID, TVDBID: show.TVDBID, Note: show.Notes.User,
+				Archived: show.User.Archived, Status: show.Status, Remaining: show.User.Remaining,
 			})
 		}
 		return found, answer.total(), err

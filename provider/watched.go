@@ -61,11 +61,14 @@ type title struct {
 	watched   bool // for a show, at least one episode
 	inAccount bool // movies and shows only, like favorited
 	favorited bool
-	archived  bool // shows only
-	note      int  // the member's, 0 without one
+	archived  bool      // shows only
+	note      int       // the member's, 0 without one
+	status    looseText // shows only, like remaining
+	remaining maybeInt
 	// The plays, with their dates as BetaSeries writes them. Episodes and movies only.
 	firstWatch string
 	rewatches  rewatches
+	show       episodeShow // episodes only
 }
 
 type apiEpisode struct {
@@ -78,10 +81,11 @@ type apiEpisode struct {
 		Date    looseText `json:"seen_date"`
 		Rewatch rewatches `json:"rewatch"`
 	} `json:"user"`
+	Show episodeShow `json:"show"`
 }
 
 func (e apiEpisode) title() title {
-	return title{id: e.ID, watched: e.User.Seen, firstWatch: string(e.User.Date), rewatches: e.User.Rewatch}
+	return title{id: e.ID, watched: e.User.Seen, firstWatch: string(e.User.Date), rewatches: e.User.Rewatch, show: e.Show}
 }
 
 // markWatched marks the event's title, or adds a rewatch to one that already is:
@@ -117,6 +121,7 @@ func (s *Server) markWatched(ctx context.Context, current *batch, event *pluginv
 			return false, err
 		}
 		current.marked[key] = true
+		current.notePlay(found, event)
 		return true, nil
 	case addRewatch:
 		return s.sendRewatch(ctx, current, found.id, event)

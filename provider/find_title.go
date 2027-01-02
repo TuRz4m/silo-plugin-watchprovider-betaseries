@@ -13,8 +13,8 @@ var (
 	errUnknownShow       = reject("BetaSeries ne connaît pas cette série")
 	errMissingShowID     = reject("Cette série n'a ni identifiant TVDB ni identifiant IMDb")
 	errUnsupportedTitle  = reject("BetaSeries ne prend ce changement en charge que pour les films et les séries")
-	errDoubtfulList      = postpone("BetaSeries n'a pas donné la liste complète de vos titres, le retrait sera envoyé plus tard")
-	errUnidentifiedTitle = postpone("Ce titre n'a pas d'identifiant, le retrait sera envoyé à la prochaine synchronisation")
+	errDoubtfulList      = postpone("BetaSeries n'a pas donné la liste complète de vos titres, ce changement sera envoyé plus tard")
+	errUnidentifiedTitle = postpone("Ce titre n'a pas d'identifiant, ce changement sera envoyé à la prochaine synchronisation")
 )
 
 // titleList is a list of the member, and whether none is missing.
@@ -144,15 +144,18 @@ func (s *Server) findShowBy(ctx context.Context, conn connection, queries []url.
 	if len(queries) == 0 {
 		return title{}, errMissingShowID
 	}
+	notFound := error(errUnknownShow)
 	for _, query := range queries {
 		var answer struct {
 			Show struct {
-				ID        int  `json:"id"`
-				InAccount bool `json:"in_account"`
+				ID        int       `json:"id"`
+				InAccount bool      `json:"in_account"`
+				Status    looseText `json:"status"`
 				User      struct {
-					Favorited bool   `json:"favorited"`
-					Archived  bool   `json:"archived"`
-					Last      string `json:"last"`
+					Favorited bool     `json:"favorited"`
+					Archived  bool     `json:"archived"`
+					Last      string   `json:"last"`
+					Remaining maybeInt `json:"remaining"`
 				} `json:"user"`
 				Notes notes `json:"notes"`
 			} `json:"show"`
@@ -165,8 +168,12 @@ func (s *Server) findShowBy(ctx context.Context, conn connection, queries []url.
 			return title{
 				id: show.ID, inAccount: show.InAccount, watched: show.User.Last != noEpisode,
 				favorited: show.User.Favorited, archived: show.User.Archived, note: int(show.Notes.User),
+				status: show.Status, remaining: show.User.Remaining,
 			}, nil
 		}
+		if err == nil {
+			notFound = &apiFailure{kind: failureItem} // for an unknown show, BetaSeries answers with an error
+		}
 	}
-	return title{}, errUnknownShow
+	return title{}, notFound
 }

@@ -16,6 +16,7 @@ const (
 	watchedKind   = pluginv1.WatchSyncRemoteStateKind_WATCH_SYNC_REMOTE_STATE_KIND_WATCHED
 	watchlistKind = pluginv1.WatchSyncRemoteStateKind_WATCH_SYNC_REMOTE_STATE_KIND_WATCHLIST
 	favoriteKind  = pluginv1.WatchSyncRemoteStateKind_WATCH_SYNC_REMOTE_STATE_KIND_FAVORITE
+	droppedKind   = pluginv1.WatchSyncRemoteStateKind_WATCH_SYNC_REMOTE_STATE_KIND_DROPPED
 )
 
 // seenShow returns a show whose first episodes are watched.
@@ -40,8 +41,12 @@ func listState(server *Server, cursor, pageToken string, size int32) *pluginv1.W
 }
 
 func listKind(server *Server, kind pluginv1.WatchSyncRemoteStateKind, cursor, pageToken string, size int32) *pluginv1.WatchSyncListRemoteStateResponse {
+	return listKindAs(server, authContext(), kind, cursor, pageToken, size)
+}
+
+func listKindAs(server *Server, authenticated *pluginv1.WatchSyncAuthenticatedContext, kind pluginv1.WatchSyncRemoteStateKind, cursor, pageToken string, size int32) *pluginv1.WatchSyncListRemoteStateResponse {
 	response, err := server.ListRemoteState(context.Background(), &pluginv1.WatchSyncListRemoteStateRequest{
-		Context: authContext(), Cursor: cursor, PageToken: pageToken, PageSize: size,
+		Context: authenticated, Cursor: cursor, PageToken: pageToken, PageSize: size,
 		StateKinds: []pluginv1.WatchSyncRemoteStateKind{kind},
 	})
 	if err != nil {
@@ -55,20 +60,25 @@ func syncWatched(t *testing.T, server *Server, cursor string, size int32) (items
 	return syncKind(t, server, watchedKind, cursor, size)
 }
 
-// syncKind reads every page, as Silo does and with its rules.
 func syncKind(t *testing.T, server *Server, kind pluginv1.WatchSyncRemoteStateKind, cursor string, size int32) (items []*pluginv1.WatchSyncRemoteState, last *pluginv1.WatchSyncListRemoteStateResponse, pages int) {
+	t.Helper()
+	return syncKindAs(t, server, authContext(), kind, cursor, size)
+}
+
+// syncKindAs reads every page, as Silo does and with its rules.
+func syncKindAs(t *testing.T, server *Server, authenticated *pluginv1.WatchSyncAuthenticatedContext, kind pluginv1.WatchSyncRemoteStateKind, cursor string, size int32) (items []*pluginv1.WatchSyncRemoteState, last *pluginv1.WatchSyncListRemoteStateResponse, pages int) {
 	t.Helper()
 	var tokens []string
 	token := ""
 	for {
-		response := listKind(server, kind, cursor, token, size)
+		response := listKindAs(server, authenticated, kind, cursor, token, size)
 		if response.GetFault() != nil {
 			t.Fatalf("fault = %v", response.GetFault())
 		}
 		if len(response.GetItems()) > int(size) {
 			t.Fatalf("%d items on a page of %d", len(response.GetItems()), size)
 		}
-		if response.GetCompleteSnapshot() && kind != favoriteKind {
+		if response.GetCompleteSnapshot() && kind != favoriteKind && kind != droppedKind {
 			t.Fatal("a title that is missing here must not count as removed")
 		}
 		items, pages, token = append(items, response.GetItems()...), pages+1, response.GetNextPageToken()
