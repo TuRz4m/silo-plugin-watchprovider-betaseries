@@ -2,10 +2,9 @@
 
 Une extension [Silo](https://github.com/Silo-Server/silo-server) qui synchronise chaque profil avec son compte [BetaSeries](https://www.betaseries.com) et affiche la note moyenne que les membres du site donnent à vos films et séries.
 
-> **Deux versions existent.**
+> **Avant d'installer :** la connexion passe par un petit service qui, pour l'instant, n'accepte que les serveurs Silo de l'auteur. Sur un autre serveur, il faut [votre propre clé BetaSeries](#utiliser-votre-propre-clé).
 >
-> - La **0.2.0** est la version publique. Elle envoie seulement ce que vous regardez, grâce au webhook Plex de BetaSeries : suivez [ses propres explications](https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries/blob/v0.2.0/README.fr.md).
-> - La **0.3.0**, décrite sur cette page, est encore en test. Sa connexion passe par un petit service qui, pour l'instant, n'accepte que les serveurs Silo de l'auteur : sur un autre serveur, il faut [votre propre clé BetaSeries](#utiliser-votre-propre-clé).
+> Vous utilisez déjà la 0.2.0 ? Chaque profil doit être [reconnecté](#venir-de-la-version-020) après la mise à jour.
 
 ## Ce qui est synchronisé
 
@@ -44,20 +43,30 @@ BetaSeries propose aussi des sous-titres et des collections, mais Silo ne permet
 
 Ces limites viennent de Silo, pas du service de connexion : utiliser votre propre clé n'y change rien.
 
-## Installer la version de test
+## Installer l'extension
 
 Il faut un accès administrateur à Silo, sous Linux (x86-64 ou ARM64), avec ou sans Docker.
 
 1. Dans l'administration de Silo, allez dans **Intégrations → Extensions**, ouvrez l'onglet **Catalogue** et ajoutez ce dépôt sous **Dépôts** :
 
    ```
-   https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries/releases/download/beta-channel/catalog.json
+   https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries/releases/latest/download/catalog.json
    ```
 
-2. Installez **BetaSeries (beta)** depuis le même onglet. Silo l'affiche comme non signée, ce qui est normal pour une extension tierce.
+2. Installez **BetaSeries** depuis le même onglet. Silo l'affiche comme non signée, ce qui est normal pour une extension tierce.
 3. Si votre serveur n'est pas l'un de ceux de l'auteur, saisissez [votre propre clé](#utiliser-votre-propre-clé) avant de connecter un profil.
 
-Les nouvelles versions de test arrivent par le même catalogue. La version de test s'installe à côté de la version publique : ne connectez pas un même profil aux deux, ses visionnages seraient envoyés deux fois.
+Les nouvelles versions arrivent par le même catalogue.
+
+### Essayer les versions de test
+
+Les prochaines fonctions sont d'abord publiées dans une extension séparée, **BetaSeries (beta)**. Pour l'installer, ajoutez aussi ce dépôt :
+
+```
+https://github.com/TuRz4m/silo-plugin-watchprovider-betaseries/releases/download/beta-channel/catalog.json
+```
+
+Elle s'installe à côté de la version normale et a ses propres réglages. Ne connectez pas un même profil aux deux : ses visionnages seraient envoyés deux fois. Pour passer de l'une à l'autre, déconnectez le profil de la première, puis connectez-le à la seconde.
 
 ## Utiliser votre propre clé
 
@@ -75,7 +84,7 @@ Ces réglages servent quand un profil se connecte, et pour lire les [notes des m
 
 ## Connecter un profil
 
-1. Ouvrez **Fournisseurs de suivi** dans les paramètres de votre profil et connectez **BetaSeries (beta)**. Un code s'affiche.
+1. Ouvrez **Fournisseurs de suivi** dans les paramètres de votre profil et connectez **BetaSeries**. Un code s'affiche.
 2. Ouvrez [betaseries.com/device](https://www.betaseries.com/device), connectez-vous à votre compte et saisissez le code.
 3. Revenez dans Silo et cliquez sur **Je l'ai saisi**.
 
@@ -130,7 +139,11 @@ Plusieurs serveurs peuvent partager le même compte BetaSeries : connectez le pr
 
 ## Venir de la version 0.2.0
 
-La version de test est une extension séparée. Installez-la, déconnectez le profil de **BetaSeries** (la 0.2.0), puis connectez-le à **BetaSeries (beta)** avec un code : l'URL du webhook ne sert plus. Pour envoyer aussi les visionnages que la 0.2.0 avait refusés parce qu'ils dataient d'avant la connexion, activez **Envoyer l'ancien historique** juste après. Une fois tous les profils passés à la nouvelle version, vous pouvez désinstaller la 0.2.0.
+La 0.2.0 envoyait seulement ce que vous regardiez, grâce au webhook Plex de BetaSeries. L'URL de ce webhook ne sert plus : après la mise à jour, plus rien n'est envoyé tant que le profil n'est pas reconnecté.
+
+1. Si votre serveur n'est pas l'un de ceux de l'auteur, saisissez d'abord [votre propre clé](#utiliser-votre-propre-clé).
+2. Déconnectez chaque profil de **BetaSeries**, puis [reconnectez-le](#connecter-un-profil) avec un code.
+3. Pour envoyer aussi ce que vous avez vu avant cette connexion, activez aussitôt **Envoyer l'ancien historique**.
 
 Un visionnage envoyé par la 0.2.0 peut apparaître deux fois dans l'historique de Silo après l'import, si BetaSeries l'a enregistré à quelques secondes d'écart.
 
