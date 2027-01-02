@@ -26,7 +26,7 @@ func playedAt(t *testing.T, id, tvdbID, parisTime string) *pluginv1.WatchSyncEve
 
 func TestWhatToDoWithAPlay(t *testing.T) {
 	const first = "2027-02-01 21:00:00"
-	again := []string{"2027-04-10 22:00:00", "2027-03-01 21:00:00"} // not in order, like BetaSeries
+	again := rewatches{total: 2, dates: []string{"2027-04-10 22:00:00", "2027-03-01 21:00:00"}} // not in order, like BetaSeries
 	for _, tc := range []struct {
 		name  string
 		known title
@@ -362,5 +362,24 @@ func TestATitleNoLongerWatchedKeepsItsRewatch(t *testing.T) {
 		if got := len(fake.received(rewatchEpisode)); got != 0 {
 			t.Errorf("%s: sent %d rewatches", reading, got)
 		}
+	}
+}
+
+// Without all the dates, a play sent again would not be recognized.
+func TestRewatchesWithoutReadableDatesAreLeftAlone(t *testing.T) {
+	for rewatch, want := range map[string]pluginv1.WatchSyncApplyStatus{
+		`{"total":1,"dates":{"1":"2027-02-10 20:00:00"}}`: noChange,
+		`{"total":2,"dates":["2027-02-10 20:00:00"]}`:     noChange,
+		`{"total":"1","dates":["2027-02-10 20:00:00"]}`:   applied,
+		`{"total":null,"dates":["2027-02-10 20:00:00"]}`:  applied,
+	} {
+		fake, server := newRewatcher(t)
+		fake.intercept = func(route string, _ url.Values, _ int) *answer {
+			if route != "GET /episodes/display" {
+				return nil
+			}
+			return &answer{200, `{"episodes":[{"id":502,"thetvdb_id":2,"user":{"seen":true,"seen_date":"2027-02-01 21:00:00","rewatch":` + rewatch + `}}],"errors":[]}`}
+		}
+		wantStatuses(t, applyRewatches(t, server, playedAt(t, "1", "2", "2027-03-01 20:00:00")), want)
 	}
 }
