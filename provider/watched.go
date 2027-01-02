@@ -197,8 +197,12 @@ func (s *Server) displayEpisodes(ctx context.Context, conn connection, idName st
 	query := url.Values{idName: {ids[0] + "," + strings.Join(ids, ",")}}
 	var answer struct {
 		Episodes []apiEpisode `json:"episodes"`
+		Episode  apiEpisode   `json:"episode"` // in case repeating is not enough
 	}
 	err := s.api.get(ctx, conn, "/episodes/display", query, &answer)
+	if answer.Episode.ID != 0 {
+		return []apiEpisode{answer.Episode}, err
+	}
 	return answer.Episodes, err
 }
 
