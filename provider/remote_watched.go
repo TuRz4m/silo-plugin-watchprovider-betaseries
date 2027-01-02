@@ -99,10 +99,14 @@ func (s *Server) readShow(ctx context.Context, conn connection, plan readPlan, r
 		return nil, plan, err
 	}
 	var answer struct {
-		Episodes []seenEpisode `json:"episodes"`
+		Episodes []seenEpisode     `json:"episodes"`
+		Errors   []json.RawMessage `json:"errors"`
 	}
 	if err := s.api.get(ctx, conn, "/shows/episodes", query, &lenient{&answer}); err != nil {
 		return nil, plan, err
+	}
+	if len(answer.Episodes) == 0 && len(answer.Errors) > 0 {
+		return nil, plan, &apiFailure{kind: failureItem} // not a show without episodes
 	}
 	var items []*pluginv1.WatchSyncRemoteState
 	for position, episode := range answer.Episodes {
@@ -155,12 +159,12 @@ func (s *Server) fetchMovies(ctx context.Context, conn connection, state, start,
 	query.Set("limit", strconv.Itoa(limit))
 	var answer struct {
 		Movies []listedMovie `json:"movies"`
-		Total  *looseInt     `json:"total"`
+		listEnd
 	}
 	if err := s.api.get(ctx, conn, "/movies/member", query, &lenient{&answer}); err != nil {
 		return nil, 0, err
 	}
-	return answer.Movies, totalOf(answer.Total), nil
+	return answer.Movies, answer.total(), nil
 }
 
 func (e seenEpisode) isSpecial() bool { return e.Season == 0 && e.Episode > 0 }

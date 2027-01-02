@@ -167,6 +167,61 @@ func TestIncompleteListRemovesNothing(t *testing.T) {
 	}
 }
 
+// A title that leaves the account between two pages moves another one to the page
+// already read. That one is missing from the list, but is still followed.
+func TestListThatChangesWhileItIsReadRemovesNothing(t *testing.T) {
+	for name, c := range map[string]struct {
+		shows, movies int
+		route         string
+		leave         func(*fakeBetaSeries)
+		want          string
+	}{
+		"shows":  {showsPerCall + 2, 0, "GET /shows/member", func(fake *fakeBetaSeries) { fake.shows = fake.shows[1:] }, "-bs:show:1"},
+		"movies": {0, moviesPerCall + 2, "GET /movies/member", func(fake *fakeBetaSeries) { fake.toWatch = fake.toWatch[1:] }, "-bs:movie:1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake, server := newWatchlist(t, c.shows, c.movies)
+			_, last, _ := syncKind(t, server, watchlistKind, "", 50)
+			hasLeft := false
+			fake.intercept = func(route string, values url.Values, _ int) *answer {
+				isSecondPage := values.Get("offset")+values.Get("start") != "0"
+				if route == c.route && isSecondPage && !hasLeft {
+					hasLeft = true
+					c.leave(fake)
+				}
+				return nil
+			}
+			items, last, _ := syncKind(t, server, watchlistKind, last.GetNextCursor(), 50)
+			wantChanges(t, items)
+			items, _, _ = syncKind(t, server, watchlistKind, last.GetNextCursor(), 50)
+			wantChanges(t, items, c.want)
+		})
+	}
+}
+
+func TestListWithAnErrorRemovesNothing(t *testing.T) {
+	for route, body := range map[string]string{
+		"GET /shows/member":  `{"shows":[],"total":0,"errors":[{"code":0}]}`,
+		"GET /movies/member": `{"movies":[],"total":0,"errors":[{"code":0}]}`,
+	} {
+		t.Run(route, func(t *testing.T) {
+			fake, server := newWatchlist(t, 2, 2)
+			_, last, _ := syncKind(t, server, watchlistKind, "", 50)
+			fake.intercept = func(asked string, _ url.Values, _ int) *answer {
+				if asked == route {
+					return &answer{200, body}
+				}
+				return nil
+			}
+			items, last, _ := syncKind(t, server, watchlistKind, last.GetNextCursor(), 50)
+			wantChanges(t, items)
+			fake.intercept = nil
+			items, _, _ = syncKind(t, server, watchlistKind, last.GetNextCursor(), 50)
+			wantChanges(t, items) // nothing is new either, so nothing is requested
+		})
+	}
+}
+
 func TestUnknownTitleDoesNotHideTheOthers(t *testing.T) {
 	fake, server := newWatchlist(t, 2, 0)
 	fake.intercept = func(route string, _ url.Values, _ int) *answer {

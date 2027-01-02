@@ -30,9 +30,18 @@ type showProgress struct {
 	added       string // when it was added to the account
 }
 
-// noTotal is the total of a list when BetaSeries gives none. The list then counts
-// as incomplete.
+// noTotal is the total of a list when BetaSeries gives none that can be trusted.
+// The list then counts as incomplete.
 const noTotal = -1
+
+// totalSoFar returns the total of a list after another of its pages. If the pages
+// disagree, a title may have moved to one that was already read.
+func totalSoFar(isFirstPage bool, before, now int) int {
+	if isFirstPage || before == now {
+		return now
+	}
+	return noTotal
+}
 
 // showList and movieList hold what BetaSeries listed, and how many titles it
 // says there are.
@@ -82,14 +91,14 @@ func (s *Server) listShows(ctx context.Context, conn connection) (showList, erro
 					Added     string          `json:"date"`
 				} `json:"user"`
 			} `json:"shows"`
-			Total *looseInt `json:"total"`
+			listEnd
 		}
 		query := url.Values{"summary": {"true"}, "includes": {"user"}, "limit": {strconv.Itoa(showsPerCall)}, "offset": {strconv.Itoa(offset)}}
 		if err := s.api.get(ctx, conn, "/shows/member", query, &lenient{&answer}); err != nil {
 			return showList{}, err
 		}
 		before := len(list.shows)
-		list.total = totalOf(answer.Total)
+		list.total = totalSoFar(offset == 0, list.total, answer.total())
 		for _, show := range answer.Shows {
 			id, user := int(show.ID), show.User
 			if id == 0 || known[id] {
@@ -127,7 +136,7 @@ func (s *Server) listMovies(ctx context.Context, conn connection, state int) (mo
 			return movieList{}, err
 		}
 		before := len(list.movies)
-		list.total = total
+		list.total = totalSoFar(start == 0, list.total, total)
 		for _, movie := range movies {
 			if movie.ID != 0 && !known[movie.ID] {
 				known[movie.ID] = true

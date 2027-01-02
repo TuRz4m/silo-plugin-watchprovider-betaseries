@@ -219,6 +219,28 @@ func TestOneOddTitleDoesNotHideTheOthers(t *testing.T) {
 	}
 }
 
+// An error instead of the episodes does not mean that none was watched.
+func TestShowWithAnErrorIsReadAgain(t *testing.T) {
+	fake := newFakeBetaSeries(t)
+	fake.shows = []*fakeShow{seenShow(1, 1, 1), seenShow(2, 1, 1)}
+	fake.intercept = func(route string, values url.Values, _ int) *answer {
+		if route == "GET /shows/episodes" && values.Get("id") == "1" {
+			return &answer{200, `{"episodes":[],"errors":[{"code":0}]}`}
+		}
+		return nil
+	}
+	server := newTestServer(fake.URL)
+	items, last, _ := syncWatched(t, server, "", 50)
+	if got := keys(items); !slices.Equal(got, []string{"bs:episode:2001"}) || len(last.GetWarnings()) != 1 {
+		t.Fatalf("items = %v, warnings = %q", got, last.GetWarnings())
+	}
+	fake.intercept = nil
+	items, _, _ = syncWatched(t, server, last.GetNextCursor(), 50)
+	if got := keys(items); !slices.Equal(got, []string{"bs:episode:1001"}) {
+		t.Fatalf("next sync = %v, want the show that failed", got)
+	}
+}
+
 func TestAnswerWithoutAListIsAFailure(t *testing.T) {
 	fake := newFakeBetaSeries(t)
 	fake.intercept = func(route string, _ url.Values, _ int) *answer {
