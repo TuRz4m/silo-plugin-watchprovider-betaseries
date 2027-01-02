@@ -44,8 +44,14 @@ type fakeWatch struct {
 	platforms                  any
 }
 
-func (w fakeWatch) rewatch() map[string]any {
-	return map[string]any{"total": len(w.rewatches), "dates": w.rewatches}
+func (w fakeWatch) rewatch() map[string]any { return rewatchOf(w.rewatches) }
+
+// describeEpisode says with a refused token that the episode is not watched.
+func (w fakeWatch) describeEpisode(isKnown bool) map[string]any {
+	return map[string]any{
+		"id": w.id, "thetvdb_id": w.tvdbID, "season": w.season, "episode": w.number, "title": w.title,
+		"user": map[string]any{"seen": w.seen && isKnown, "seen_date": w.date, "rewatch": w.rewatch()},
+	}
 }
 
 // answerLibrary answers the calls that read a whole account. Like BetaSeries, it
@@ -127,10 +133,7 @@ func (f *fakeBetaSeries) answerLibrary(route string, values url.Values) *answer 
 		}
 		episodes := []any{}
 		for _, episode := range show.episodes {
-			episodes = append(episodes, map[string]any{
-				"id": episode.id, "thetvdb_id": episode.tvdbID, "season": episode.season, "episode": episode.number, "title": episode.title,
-				"user": map[string]any{"seen": episode.seen && !f.refused, "seen_date": episode.date, "rewatch": episode.rewatch()},
-			})
+			episodes = append(episodes, episode.describeEpisode(!f.refused))
 		}
 		return success("episodes", episodes)
 	case "GET /movies/member":
@@ -247,18 +250,21 @@ func (f *fakeBetaSeries) listShows(values url.Values) *answer {
 	all := slices.DeleteFunc(slices.Clone(f.shows), func(show *fakeShow) bool { return show.outside })
 	shows := []any{}
 	for _, show := range page(all, values.Get("offset"), limit) {
-		seen, rewatched, latest := 0, 0, "1970-01-01 01:00:00"
+		// The total stays 0 however many episodes are rewatched.
+		seen, isRewatched, latest := 0, false, "1970-01-01 01:00:00"
 		for _, episode := range show.episodes {
 			if episode.seen {
 				seen++
-				rewatched += len(episode.rewatches)
+				for _, date := range episode.rewatches {
+					isRewatched, latest = true, max(latest, date)
+				}
 				if date, ok := episode.date.(string); ok {
 					latest = max(latest, date)
 				}
 			}
 		}
 		listed := map[string]any{"id": show.id, "title": show.title, "user": map[string]any{
-			"remaining": len(show.episodes) - seen, "status": seen, "last": show.last(), "latest_date": latest, "rewatch": map[string]any{"total": rewatched},
+			"remaining": len(show.episodes) - seen, "status": seen, "last": show.last(), "latest_date": latest, "rewatch": map[string]any{"total": 0, "agenda": isRewatched},
 			"archived": show.archived, "date": show.added,
 		}}
 		if !isSummary {

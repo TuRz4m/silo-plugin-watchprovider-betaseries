@@ -23,6 +23,8 @@ const (
 	codeBadKey   = 1001
 	codeBadToken = 2001
 	codeNotFound = 4001
+	// codeClubOnly answers a rewatch sent for someone who is not a club member.
+	codeClubOnly = 403
 )
 
 // failureKind is what a failed call means for the item it was about.
