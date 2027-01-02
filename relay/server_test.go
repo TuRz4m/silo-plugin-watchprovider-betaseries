@@ -129,6 +129,9 @@ func TestTokenStatuses(t *testing.T) {
 			if recorder.Code != 200 || got["status"] != c.want {
 				t.Fatalf("got %d %v", recorder.Code, got)
 			}
+			if logged := strings.Contains(relay.logs.String(), "BETASERIES_CLIENT_SECRET"); logged != (name == "refused") {
+				t.Errorf("log = %s", relay.logs)
+			}
 			if c.want == "authorized" {
 				if got["access_token"] != testToken || got["client_id"] != testClientID {
 					t.Fatalf("got %v", got)

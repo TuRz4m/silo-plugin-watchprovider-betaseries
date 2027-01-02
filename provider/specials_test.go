@@ -31,7 +31,7 @@ func TestSpecialsAreNotSentIfIgnored(t *testing.T) {
 
 	fake := newFakeBetaSeries(t)
 	response := applyAs(t, newTestServer(fake.URL), withSetting(settingSkipSpecials), events...)
-	wantStatuses(t, response, rejected, rejected, noChange, applied, applied)
+	wantStatuses(t, response, noChange, noChange, noChange, applied, applied)
 	if got := fake.count("POST /episodes/watched"); got != 1 {
 		t.Errorf("%d episodes sent, want 1", got)
 	}
@@ -43,7 +43,7 @@ func TestSpecialsAreNotSentIfIgnored(t *testing.T) {
 // A special without a TVDB ID is not looked up either.
 func TestIgnoredSpecialsAreNotLookedUp(t *testing.T) {
 	fake := newFakeBetaSeries(t)
-	wantStatuses(t, applyAs(t, newTestServer(fake.URL), withSetting(settingSkipSpecials), specialEvent("1", "")), rejected)
+	wantStatuses(t, applyAs(t, newTestServer(fake.URL), withSetting(settingSkipSpecials), specialEvent("1", "")), noChange)
 	if got := fake.count("GET /shows/episodes"); got != 0 {
 		t.Errorf("%d lookups", got)
 	}

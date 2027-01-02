@@ -22,7 +22,6 @@ const (
 
 var (
 	errBeforeConnection     = reject("Vu avant la connexion à BetaSeries, et l'envoi de l'ancien historique est désactivé")
-	errIgnoredSpecial       = reject("Épisode spécial, et ce profil les ignore")
 	errUnsupportedOperation = reject("BetaSeries ne prend pas en charge ce changement")
 )
 
@@ -225,10 +224,8 @@ func (s *Server) noteFailure(ctx context.Context, current *batch, err error) *pl
 // the event will never be sent.
 func (b *batch) isFinishedPlay(event *pluginv1.WatchSyncEvent) (bool, error) {
 	isPlay, err := b.isPlayToSend(event)
-	if isPlay && b.noSpecials && isSpecial(event.GetMedia()) {
-		return false, errIgnoredSpecial
-	}
-	return isPlay, err
+	// Refusing an ignored special would show an error each time one is played.
+	return isPlay && !(b.noSpecials && isSpecial(event.GetMedia())), err
 }
 
 // isSpecial needs the episode's number: without one, season 0 may only mean that

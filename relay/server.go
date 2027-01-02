@@ -128,7 +128,9 @@ func (s *server) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if status == betalogin.StatusRefused {
-		// Plugins before this status was known keep waiting until the code expires.
+		// Plugins do not know this status: for them the login goes on until the
+		// code expires, so only this log can say what is wrong.
+		s.log.Warn("BetaSeries refused a login: " + envClientSecret + " or the device code is wrong")
 		status = betalogin.StatusPending
 	}
 	answer := map[string]string{"status": status}

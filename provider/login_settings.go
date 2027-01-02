@@ -26,9 +26,9 @@ const (
 )
 
 var (
-	errServiceURL    = errors.New("L'adresse du service de connexion doit commencer par https://, par exemple https://service.example. Seule une adresse de votre réseau local peut commencer par http://")
-	errMissingKey    = errors.New("Il manque votre clé API BetaSeries dans les paramètres de l'extension")
-	errMissingSecret = errors.New("Il manque votre clé secrète BetaSeries dans les paramètres de l'extension : elle est nécessaire en plus de la clé API")
+	errServiceURL    = errors.New("L'adresse du service de connexion doit ressembler à https://service.example, sans identifiants, « ? » ni « # ». Seuls une adresse IP locale, comme 192.168.1.20, ou un nom sans point peuvent commencer par http://")
+	errMissingKey    = errors.New("La clé API BetaSeries est absente ou mal copiée dans les paramètres de l'extension")
+	errMissingSecret = errors.New("La clé secrète BetaSeries est absente ou mal copiée dans les paramètres de l'extension : elle est nécessaire en plus de la clé API")
 
 	// localNamePattern accepts a name of the local network. It starts with a
 	// letter because some systems read "2130706433" as an IP address.

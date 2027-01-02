@@ -29,7 +29,7 @@ Il faut Docker et un proxy HTTPS, comme nginx, Caddy ou Traefik.
    ```
 
 3. Dirigez votre adresse HTTPS vers `127.0.0.1:8020`, comme expliqué ci-dessous.
-4. Dans l'administration de Silo, indiquez cette adresse dans les paramètres de l'extension, sous **Adresse du service**, puis cliquez sur **Tester la connexion**.
+4. Dans l'administration de Silo, indiquez cette adresse dans les paramètres de l'extension, sous **Adresse du service**, cliquez sur **Tester la connexion**, puis enregistrez. Ce test ne contrôle pas la clé secrète : si elle est fausse, un profil ne peut pas se connecter et le journal du service indique `BetaSeries refused a login`.
 
 Pour un seul serveur Silo, ce service n'est pas nécessaire : saisissez plutôt [votre propre clé](../README.md#utiliser-votre-propre-clé) dans l'extension.
 

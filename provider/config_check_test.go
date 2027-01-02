@@ -35,7 +35,7 @@ func TestConfigurationCheck(t *testing.T) {
 	}{
 		"relay":         {status: 200, body: loginAnswer},
 		"private relay": {status: 403, body: `{"error":"private"}`, message: "sa propre clé"},
-		"not a relay":   {status: 200, body: `<html>`, message: "ne répond pas"},
+		"not a relay":   {status: 200, body: `<html>`, message: "vérifiez-la"},
 		"bad address":   {settings: map[string]any{"service_url": "http://relay.example"}, message: "https://"},
 		"own key":       {status: 200, body: loginAnswer, own: true},
 		"wrong key":     {status: 400, body: badKey, own: true, message: "clé API"},

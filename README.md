@@ -55,7 +55,7 @@ Par défaut, les profils se connectent grâce au [service de connexion](#le-serv
 
 Silo chiffre la clé secrète et ne l'affiche plus. L'extension ne l'envoie qu'à BetaSeries.
 
-Si vous hébergez [votre propre service](relay/README.md), gardez **Service de connexion** et indiquez son adresse. Elle doit commencer par `https://`, sauf sur votre réseau local.
+Si vous hébergez [votre propre service](relay/README.md), gardez **Service de connexion** et indiquez son adresse. Elle doit commencer par `https://`, sauf si c'est une adresse IP locale (`http://192.168.1.20:8020`) ou un nom sans point (`http://relay:8020`).
 
 Ces réglages ne servent qu'au moment où un profil se connecte. Un profil déjà connecté garde la clé avec laquelle il s'est connecté : ne la supprimez pas de BetaSeries tant qu'il s'en sert.
 
@@ -115,6 +115,6 @@ Un visionnage envoyé par la 0.2.0 peut apparaître deux fois dans l'historique 
 
 ## Le service de connexion
 
-BetaSeries exige une clé secrète pour connecter un compte. Elle ne peut pas figurer dans une extension publique : un petit service, dans [relay/](relay/README.md), la garde et ne sert qu'à la connexion. Il n'enregistre rien. Si vous utilisez [votre propre clé](#utiliser-votre-propre-clé), il n'est jamais appelé. Ensuite, l'extension parle directement à BetaSeries.
+BetaSeries exige une clé secrète pour connecter un compte. Elle ne peut pas figurer dans une extension publique : un petit service, dans [relay/](relay/README.md), la garde et ne sert qu'à la connexion. Il n'enregistre rien. Ensuite, l'extension parle directement à BetaSeries. Avec [votre propre clé](#utiliser-votre-propre-clé), ce service n'est jamais appelé.
 
 Données fournies par [BetaSeries](https://www.betaseries.com). Sous licence [MIT](LICENSE). Projet indépendant de BetaSeries et de Silo.

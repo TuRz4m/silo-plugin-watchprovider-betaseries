@@ -26,7 +26,7 @@
           {
             "key": "method",
             "label": "Connexion à BetaSeries",
-            "description": "Ce choix sert seulement quand un profil se connecte. Ceux qui le sont déjà le restent : vous n'avez pas à les reconnecter.",
+            "description": "Ce choix sert seulement quand un profil se connecte. Les profils déjà connectés le restent : vous n'avez pas à les reconnecter.",
             "control": "ADMIN_FORM_CONTROL_SELECT",
             "default_value": "service",
             "options": [
@@ -152,7 +152,7 @@
           {
             "key": "skip_specials",
             "label": "Ignorer les épisodes spéciaux",
-            "description": "Les épisodes de la saison 0 que vous regardez ne sont ni envoyés à BetaSeries ni importés dans Silo.",
+            "description": "Les épisodes de la saison 0 que vous regardez ne sont ni envoyés à BetaSeries ni importés dans Silo. Ceux vus dans Silo pendant ce temps ne seront pas envoyés plus tard.",
             "type": "WATCH_SYNC_CONNECTION_SETTING_TYPE_BOOLEAN",
             "default_value": false
           },

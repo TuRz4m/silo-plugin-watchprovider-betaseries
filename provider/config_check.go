@@ -27,6 +27,9 @@ func (c *ConfigurationCheck) TestConfiguration(ctx context.Context, request *plu
 		return &pluginv1.TestConfigurationResponse{Message: err.Error()}, nil
 	}
 	if _, fault := c.login.service(settings).startLogin(ctx); fault != nil {
+		if settings.serviceURL != "" && fault.GetCode() == pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_TEMPORARY {
+			return &pluginv1.TestConfigurationResponse{Message: "Aucun service de connexion ne répond à cette adresse : vérifiez-la, ou réessayez plus tard"}, nil
+		}
 		return &pluginv1.TestConfigurationResponse{Message: fault.GetSafeMessage()}, nil
 	}
 	return &pluginv1.TestConfigurationResponse{Ok: true}, nil
