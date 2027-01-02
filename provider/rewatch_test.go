@@ -349,7 +349,7 @@ func TestARewatchComesBackWithItsDate(t *testing.T) {
 func TestATitleNoLongerWatchedKeepsItsRewatch(t *testing.T) {
 	for reading, want := range map[string]pluginv1.WatchSyncApplyStatus{
 		`{"episodes":[{"id":502,"user":{"seen":false}}],"errors":[]}`: retry,
-		`{"episodes":[],"errors":[{"code":4001,"text":""}]}`:          rejected,
+		`{"episodes":[],"errors":[{"code":4001,"text":""}]}`:          retry,
 	} {
 		fake, server := newRewatcher(t)
 		fake.intercept = func(route string, values url.Values, _ int) *answer {
@@ -394,4 +394,28 @@ func TestEpisodeIsReadAgainInEitherFormat(t *testing.T) {
 		return &answer{200, `{"episode":{"id":502,"thetvdb_id":2,"user":{"seen":true,"seen_date":"2027-02-01 21:00:00","rewatch":{"total":0,"dates":[]}}},"errors":[]}`}
 	}
 	wantStatuses(t, applyRewatches(t, server, playedAt(t, "1", "2", "2027-03-01 20:00:00")), applied)
+}
+
+// The title was found a moment ago, so an answer without it is a passing error.
+func TestRewatchWaitsIfTheTitleCannotBeReadAgain(t *testing.T) {
+	for name, c := range map[string]struct {
+		route, body string
+		event       *pluginv1.WatchSyncEvent
+	}{
+		"episode": {"GET /episodes/display", `{"episodes":[],"errors":[{"code":0}]}`, playedAt(t, "1", "2", "2027-03-01 20:00:00")},
+		"movie":   {"GET /movies/movie", `{"movie":{},"errors":[]}`, movieAt(t, "1", "2027-03-01 20:00:00")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake, server := newRewatcher(t)
+			fake.intercept = func(route string, values url.Values, _ int) *answer {
+				if route == c.route && values.Has("id") {
+					return &answer{200, c.body}
+				}
+				return nil
+			}
+			wantStatuses(t, applyRewatches(t, server, c.event), retry)
+			fake.intercept = nil
+			wantStatuses(t, applyRewatches(t, server, c.event), applied)
+		})
+	}
 }

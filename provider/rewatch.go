@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strconv"
 	"time"
@@ -56,10 +57,13 @@ func (s *Server) sendRewatch(ctx context.Context, current *batch, id int, event 
 	defer s.lockMember(current.conn)()
 	isMovie := event.GetMedia().GetMediaType() == pluginv1.WatchSyncMediaType_WATCH_SYNC_MEDIA_TYPE_MOVIE
 	known, err := s.readPlays(ctx, current.conn, isMovie, id)
-	if err != nil {
+	isGone := errors.Is(err, errUnknownEpisode) || errors.Is(err, errUnknownMovie)
+	if err != nil && !isGone {
 		return false, err
 	}
-	if !known.watched { // as for a token refused just now
+	// It was found and watched a moment ago. An error or a token refused since then
+	// can look like this too.
+	if isGone || !known.watched {
 		return false, postpone("BetaSeries n'indique plus ce titre comme vu, le revisionnage sera renvoyé plus tard")
 	}
 	if current.stepFor(known, event) != addRewatch {
