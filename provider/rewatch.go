@@ -31,8 +31,7 @@ func (b *batch) stepFor(known title, event *pluginv1.WatchSyncEvent) watchStep {
 		return markFirst
 	}
 	// Another tool may have sent old plays already, with slightly other dates.
-	isOld := event.GetOccurredAt() == nil || event.GetOccurredAt().AsTime().Before(b.conn.connectedAt)
-	if !b.rewatches || isOld {
+	if !b.rewatches || b.isOld(event) {
 		return leaveAlone
 	}
 	play, _ := wallClock(apiDate(event.GetOccurredAt().AsTime()))

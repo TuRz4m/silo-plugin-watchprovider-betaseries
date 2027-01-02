@@ -67,6 +67,9 @@ type fakeBetaSeries struct {
 	refused          bool           // the token is no longer valid
 	subscribed       []int          // the member's platforms
 	clubMember       bool           // only they can record rewatches
+	// unarchivesOnWatch takes a show out of the archives when it is watched. It is
+	// not known whether BetaSeries does.
+	unarchivesOnWatch bool
 	// intercept can answer in place of the API. n counts the calls to a route.
 	intercept func(route string, values url.Values, n int) *answer
 	header    http.Header
@@ -127,6 +130,9 @@ func (f *fakeBetaSeries) answer(route string, values url.Values) *answer {
 		}
 		return success("episodes", []any{})
 	case "POST /episodes/watched":
+		if f.watchEpisode(values) {
+			return success("episode", map[string]any{})
+		}
 		return mark(f.episodes, values, "episode")
 	case "GET /movies/movie":
 		for key, movie := range f.movies {
@@ -199,11 +205,27 @@ func (f *fakeBetaSeries) describeEpisode(id string, isOwnID bool) any {
 	for _, show := range f.shows {
 		for _, episode := range show.episodes {
 			if isOwnID && strconv.Itoa(episode.id) == id || !isOwnID && strconv.Itoa(episode.tvdbID) == id {
-				return episode.describeEpisode(!f.refused)
+				described := episode.describeEpisode(!f.refused)
+				described["show"] = map[string]any{"id": show.id, "title": show.title, "status": show.broadcast()}
+				return described
 			}
 		}
 	}
 	return nil
+}
+
+// watchEpisode marks an episode of the account's shows, if it is one.
+func (f *fakeBetaSeries) watchEpisode(values url.Values) bool {
+	for _, show := range f.shows {
+		for i := range show.episodes {
+			if one := &show.episodes[i]; strconv.Itoa(one.id) == values.Get("id") && !one.seen {
+				one.seen, one.date = true, values.Get("date")
+				show.outside, show.archived = false, show.archived && !f.unarchivesOnWatch
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func dateOrNil(one *fakeTitle) any {

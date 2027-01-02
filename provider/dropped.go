@@ -26,8 +26,12 @@ func (s *Server) markDropped(ctx context.Context, current *batch, event *pluginv
 	} else {
 		show, _, err = s.findTitle(ctx, current.conn, event)
 	}
-	if err != nil || show.archived {
+	if err != nil {
 		return false, ignoreUnknownShow(err)
+	}
+	delete(current.played, show.id) // abandoned after that play
+	if show.archived {
+		return false, nil
 	}
 	form := url.Values{"id": {strconv.Itoa(show.id)}}
 	if !show.inAccount {

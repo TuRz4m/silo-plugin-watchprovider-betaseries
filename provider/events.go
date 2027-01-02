@@ -50,8 +50,9 @@ type batch struct {
 	// once, when the profile turns them on.
 	lists map[string]titleList
 
-	followArchives  bool // link the shows abandoned in Silo to the archives
-	archiveFinished bool // archive a show that is over once all of it is watched
+	followArchives  bool            // link the shows abandoned in Silo to the archives
+	archiveFinished bool            // archive a show that is over once all of it is watched
+	played          map[int]newPlay // the shows of the episodes marked by this batch
 }
 
 func (s *Server) newBatch(conn connection, settings map[string]string) *batch {
@@ -66,6 +67,7 @@ func (s *Server) newBatch(conn connection, settings map[string]string) *batch {
 		deadline:        s.now().Add(batchBudget),
 		marked:          map[string]bool{},
 		lists:           map[string]titleList{},
+		played:          map[int]newPlay{},
 	}
 }
 
@@ -99,6 +101,7 @@ func (s *Server) ApplyEvents(ctx context.Context, request *pluginv1.WatchSyncApp
 	if fault := s.outageFault(ctx, current, results); fault != nil {
 		return &pluginv1.WatchSyncApplyEventsResponse{Fault: fault}, nil
 	}
+	s.settleShows(ctx, current)
 	return &pluginv1.WatchSyncApplyEventsResponse{Results: results}, nil
 }
 
@@ -270,14 +273,18 @@ func (b *batch) isPlayToSend(event *pluginv1.WatchSyncEvent) (bool, error) {
 		return false, nil
 	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_MARK_WATCHED:
 		// On connecting, Silo offers the whole watch history.
-		isOld := event.GetOccurredAt() == nil || event.GetOccurredAt().AsTime().Before(b.conn.connectedAt)
-		if isOld && !b.oldHistory {
+		if b.isOld(event) && !b.oldHistory {
 			return false, errBeforeConnection
 		}
 		return true, nil
 	default:
 		return false, errUnsupportedOperation
 	}
+}
+
+// isOld reports whether an event is from before the connection, or may be.
+func (b *batch) isOld(event *pluginv1.WatchSyncEvent) bool {
+	return event.GetOccurredAt() == nil || event.GetOccurredAt().AsTime().Before(b.conn.connectedAt)
 }
 
 func newResult(event *pluginv1.WatchSyncEvent, status pluginv1.WatchSyncApplyStatus, fault *pluginv1.WatchSyncFault) *pluginv1.WatchSyncApplyResult {

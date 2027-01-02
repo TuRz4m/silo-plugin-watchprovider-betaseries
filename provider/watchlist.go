@@ -69,6 +69,7 @@ func (s *Server) removeFromWatchlist(ctx context.Context, current *batch, event 
 		return true, s.api.remove(ctx, current.conn, "/movies/movie", id)
 	}
 	show, err := s.findShowBy(ctx, current.conn, []url.Values{id})
+	delete(current.played, show.id) // taken off after that play
 	switch {
 	case err != nil || show.archived:
 		return false, err
