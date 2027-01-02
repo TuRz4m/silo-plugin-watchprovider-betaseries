@@ -152,7 +152,7 @@ Plusieurs serveurs peuvent partager le même compte BetaSeries : connectez le pr
 - Un titre absent d'un serveur n'est pas retiré de BetaSeries. Ce que vous en avez vu y apparaît s'il arrive plus tard dans la bibliothèque.
 - Si vous notez un même titre différemment sur deux serveurs avant qu'ils se synchronisent, la dernière note envoyée l'emporte.
 - Si vous retirez une série de la liste à voir sur un serveur et la remettez depuis l'autre dans la même heure, elle peut manquer sur le premier : ajoutez-la aussi sur celui-ci.
-- **Séries abandonnées :** activez **Relier les séries abandonnées à mes archives** sur chaque serveur où vous voulez les masquer. Si vous reprenez une série sur un serveur et l'abandonnez depuis l'autre dans la même heure, l'abandon peut être annulé : recommencez. Un serveur connecté ou reconnecté après la sortie d'une nouvelle saison peut masquer une série que vous aviez finie et archivée : sortez-la des archives.
+- **Séries abandonnées :** activez **Relier les séries abandonnées à mes archives** sur chaque serveur où vous voulez les masquer. Si vous reprenez une série sur un serveur et l'abandonnez depuis l'autre dans la même heure, l'abandon peut ne valoir que sur ce dernier : archivez-la alors sur BetaSeries. Un serveur connecté ou reconnecté après la sortie d'une nouvelle saison peut masquer une série que vous aviez finie et archivée : sortez-la des archives.
 
 ## Venir de la version 0.2.0
 

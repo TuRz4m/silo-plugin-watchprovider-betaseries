@@ -21,10 +21,18 @@ func newArchives(t *testing.T) (*fakeBetaSeries, *Server) {
 	return fake, newTestServer(fake.URL)
 }
 
-func syncDropped(t *testing.T, server *Server, cursor string) ([]string, *pluginv1.WatchSyncListRemoteStateResponse) {
+// syncDropped writes "-" before the key of a show that is no longer abandoned.
+func syncDropped(t *testing.T, server *Server, cursor string) (found []string, last *pluginv1.WatchSyncListRemoteStateResponse) {
 	t.Helper()
 	items, last, _ := syncKindAs(t, server, withSettings(settingFollowArchives), droppedKind, cursor, 50)
-	return keys(items), last
+	for _, item := range items {
+		if item.GetDropped().GetRemoved() {
+			found = append(found, "-"+item.GetProviderItemKey())
+		} else {
+			found = append(found, item.GetProviderItemKey())
+		}
+	}
+	return found, last
 }
 
 func wantDropped(t *testing.T, when string, got []string, want ...string) {
@@ -67,9 +75,39 @@ func TestARevivedShowIsNotAbandoned(t *testing.T) {
 	wantDropped(t, "archived again", got, "bs:show:1", "bs:show:2", "bs:show:3")
 }
 
+// Silo does not believe an empty list when it holds several drops: it would hide
+// these shows for good, with a warning at every sync.
+func TestShowsThatLeftTheArchivesAreNamed(t *testing.T) {
+	fake, server := newArchives(t)
+	_, last := syncDropped(t, server, "")
+	fake.shows[0].archived = false
+	got, last := syncDropped(t, server, last.GetNextCursor())
+	wantDropped(t, "one left", got, "bs:show:2", "-bs:show:1")
+	if !last.GetCompleteSnapshot() {
+		t.Error("the list is not called complete")
+	}
+	fake.shows[0].archived = true
+	_, last = syncDropped(t, server, last.GetNextCursor())
+
+	fake.shows[0].archived = false
+	fake.shows = slices.Delete(fake.shows, 1, 2)
+	items, last, pages := syncKindAs(t, server, withSettings(settingFollowArchives), droppedKind, last.GetNextCursor(), 1)
+	if pages != 2 || !items[0].GetDropped().GetRemoved() || !items[1].GetDropped().GetRemoved() {
+		t.Errorf("none left: %v on %d pages", items, pages)
+	}
+	if last.GetCompleteSnapshot() {
+		t.Error("Silo would warn about an empty complete list")
+	}
+	got, last = syncDropped(t, server, last.GetNextCursor())
+	wantDropped(t, "one sync later", got)
+	if !last.GetCompleteSnapshot() {
+		t.Error("the empty list is not called complete")
+	}
+}
+
 func TestAnotherMemberStartsWithoutMemory(t *testing.T) {
 	_, server := newArchives(t)
-	got, _ := syncDropped(t, server, `{"member":1,"finished":["bs:show:1"]}`)
+	got, _ := syncDropped(t, server, `{"member":1,"finished":["bs:show:1"],"abandoned":["bs:show:4"]}`)
 	wantDropped(t, "another member", got, "bs:show:1", "bs:show:2")
 	got, _ = syncDropped(t, server, `{"member":4242,"finished":["bs:show:1"]}`)
 	wantDropped(t, "same member", got, "bs:show:2")
@@ -90,7 +128,7 @@ func TestNoArchiveIsReadByDefault(t *testing.T) {
 
 // Silo ends the drops that are missing from a complete list.
 func TestDoubtfulArchivesAreNotComplete(t *testing.T) {
-	const memory = `{"member":4242,"finished":["bs:show:3","bs:show:9"]}`
+	const memory = `{"member":4242,"finished":["bs:show:3","bs:show:9"],"abandoned":["bs:show:1","bs:show:2","bs:show:8"]}`
 	for name, body := range map[string]string{
 		"a show is missing": "",
 		"no list":           `{}`,

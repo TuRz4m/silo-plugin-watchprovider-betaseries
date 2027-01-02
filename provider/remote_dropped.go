@@ -9,12 +9,14 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// droppedCheckpoint is the cursor of the abandoned shows: the archived ones that
-// were finished. If such a show gets a new season, it looks abandoned, but the
-// profile may well want to watch it.
+// droppedCheckpoint is the cursor of the abandoned shows. It holds the keys of
+//   - the archived shows that were finished: with a new season such a show looks
+//     abandoned, but the profile may well want to watch it;
+//   - the shows given to Silo as abandoned, to name those that left the archives.
 type droppedCheckpoint struct {
-	MemberID int      `json:"member"`
-	Finished []string `json:"finished,omitempty"`
+	MemberID  int      `json:"member"`
+	Finished  []string `json:"finished,omitempty"`
+	Abandoned []string `json:"abandoned,omitempty"`
 }
 
 // droppedPlan is the page token. Like favoritesPlan, it holds all that is left to
@@ -23,6 +25,7 @@ type droppedPlan struct {
 	Next       droppedCheckpoint `json:"next"`
 	IsComplete bool              `json:"complete"`
 	Left       []knownTitle      `json:"left"`
+	Gone       []string          `json:"gone,omitempty"`  // keys in Left that left the archives
 	Dates      map[string]string `json:"dates,omitempty"` // of the archiving, by key
 }
 
@@ -47,9 +50,7 @@ func (s *Server) droppedPage(ctx context.Context, conn connection, request *plug
 	count := min(pageSize(request), len(plan.Left))
 	response := &pluginv1.WatchSyncListRemoteStateResponse{CompleteSnapshot: plan.IsComplete}
 	for _, show := range plan.Left[:count] {
-		response.Items = append(response.Items, &pluginv1.WatchSyncRemoteState{
-			ProviderItemKey: show.Key, Media: show.media(), Dropped: droppedSince(plan.Dates[show.Key]),
-		})
+		response.Items = append(response.Items, plan.item(show))
 	}
 	if plan.Left = plan.Left[count:]; len(plan.Left) > 0 {
 		response.NextPageToken = encode(plan)
@@ -74,18 +75,49 @@ func (s *Server) planDropped(ctx context.Context, conn connection, cursor string
 	if err != nil {
 		return droppedPlan{}, err
 	}
-	dropped, finished := sortArchives(shows, previous.Finished)
-	if !isComplete {
-		finished = withMissing(finished, previous.Finished)
-	}
-	plan := droppedPlan{Next: droppedCheckpoint{MemberID: account.ID, Finished: finished}, IsComplete: isComplete, Left: dropped}
-	if len(dropped) > 0 {
+	plan := newDroppedPlan(shows, isComplete, previous)
+	plan.Next.MemberID = account.ID
+	if len(plan.Left) > len(plan.Gone) {
 		if plan.Dates, err = s.archiveDates(ctx, conn, account.ID); err != nil {
 			return droppedPlan{}, err
 		}
 	}
 	_, err = s.fetchMember(ctx, conn)
 	return plan, err
+}
+
+// newDroppedPlan names the shows that left the archives, because Silo does not
+// believe an empty list when it holds several drops. It would keep them, and warn
+// at every sync, so a list with nothing but such names is not called complete.
+func newDroppedPlan(shows []knownTitle, isComplete bool, previous droppedCheckpoint) droppedPlan {
+	dropped, finished := sortArchives(shows, previous.Finished)
+	var abandoned []string
+	for _, show := range dropped {
+		abandoned = append(abandoned, show.Key)
+	}
+	if !isComplete {
+		return droppedPlan{Left: dropped, Next: droppedCheckpoint{
+			Finished: withMissing(finished, previous.Finished), Abandoned: withMissing(abandoned, previous.Abandoned),
+		}}
+	}
+	gone := withMissing(abandoned, previous.Abandoned)[len(abandoned):]
+	plan := droppedPlan{
+		Next:       droppedCheckpoint{Finished: finished, Abandoned: abandoned},
+		IsComplete: len(dropped) > 0 || len(gone) == 0,
+		Left:       dropped,
+		Gone:       gone,
+	}
+	for _, key := range gone {
+		plan.Left = append(plan.Left, knownTitle{Key: key})
+	}
+	return plan
+}
+
+func (p droppedPlan) item(show knownTitle) *pluginv1.WatchSyncRemoteState {
+	if slices.Contains(p.Gone, show.Key) {
+		return &pluginv1.WatchSyncRemoteState{ProviderItemKey: show.Key, Dropped: &pluginv1.WatchSyncRemoteListState{Removed: true}}
+	}
+	return &pluginv1.WatchSyncRemoteState{ProviderItemKey: show.Key, Media: show.media(), Dropped: droppedSince(p.Dates[show.Key])}
 }
 
 // droppedSince leaves an unknown date out. Silo then uses the time of the sync.
