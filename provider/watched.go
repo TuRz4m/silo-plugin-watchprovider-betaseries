@@ -61,8 +61,10 @@ type title struct {
 	watched   bool // for a show, at least one episode
 	inAccount bool // movies and shows only, like favorited
 	favorited bool
-	archived  bool // shows only
-	note      int  // the member's, 0 without one
+	archived  bool      // shows only
+	note      int       // the member's, 0 without one
+	status    looseText // shows only, like remaining
+	remaining episodesLeft
 	// The plays, with their dates as BetaSeries writes them. Episodes and movies only.
 	firstWatch string
 	rewatches  rewatches

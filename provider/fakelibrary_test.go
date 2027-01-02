@@ -19,6 +19,7 @@ type fakeShow struct {
 	favorite bool
 	note     any // the member's, nil without one
 	added    string
+	status   string // "Continuing" if empty
 	// platforms is what BetaSeries says about where to watch it, if anything.
 	platforms any
 }
@@ -33,6 +34,25 @@ func (s fakeShow) last() string {
 	return "S00E00"
 }
 
+func (s fakeShow) broadcast() string {
+	if s.status == "" {
+		return "Continuing"
+	}
+	return s.status
+}
+
+// remaining counts the episodes left to watch, as BetaSeries does: without the
+// specials and those that have not aired.
+func (s fakeShow) remaining() int {
+	left := 0
+	for _, episode := range s.episodes {
+		if !episode.seen && !episode.unaired && !episode.hidden && episode.season > 0 {
+			left++
+		}
+	}
+	return left
+}
+
 type fakeWatch struct {
 	id, tvdbID, season, number int
 	title                      string
@@ -42,6 +62,7 @@ type fakeWatch struct {
 	favorite                   bool
 	note                       any
 	platforms                  any
+	unaired, hidden            bool // episodes only
 }
 
 func (w fakeWatch) rewatch() map[string]any { return rewatchOf(w.rewatches) }
@@ -50,7 +71,7 @@ func (w fakeWatch) rewatch() map[string]any { return rewatchOf(w.rewatches) }
 func (w fakeWatch) describeEpisode(isKnown bool) map[string]any {
 	return map[string]any{
 		"id": w.id, "thetvdb_id": w.tvdbID, "season": w.season, "episode": w.number, "title": w.title,
-		"user": map[string]any{"seen": w.seen && isKnown, "seen_date": w.date, "rewatch": w.rewatch()},
+		"user": map[string]any{"seen": w.seen && isKnown, "hidden": w.hidden, "seen_date": w.date, "rewatch": w.rewatch()},
 	}
 }
 
@@ -73,7 +94,8 @@ func (f *fakeBetaSeries) answerLibrary(route string, values url.Values) *answer 
 			}
 			return map[string]any{
 				"id": show.id, "title": show.title, "creation": "2005", "thetvdb_id": 1000 + show.id, "themoviedb_id": 2000 + show.id, "imdb_id": "tt" + strconv.Itoa(3000+show.id),
-				"platforms": show.platforms, "in_account": !show.outside && !f.refused, "user": map[string]any{"favorited": show.favorite, "archived": show.archived, "last": show.last()}, "notes": f.notes(show.note),
+				"platforms": show.platforms, "in_account": !show.outside && !f.refused, "status": show.broadcast(), "notes": f.notes(show.note),
+				"user": map[string]any{"favorited": show.favorite, "archived": show.archived, "last": show.last(), "remaining": show.remaining()},
 			}
 		})
 	case "GET /movies/movie":
@@ -263,8 +285,8 @@ func (f *fakeBetaSeries) listShows(values url.Values) *answer {
 				}
 			}
 		}
-		listed := map[string]any{"id": show.id, "title": show.title, "user": map[string]any{
-			"remaining": len(show.episodes) - seen, "status": seen, "last": show.last(), "latest_date": latest, "rewatch": map[string]any{"total": 0, "agenda": isRewatched},
+		listed := map[string]any{"id": show.id, "title": show.title, "status": show.broadcast(), "user": map[string]any{
+			"remaining": show.remaining(), "status": seen, "last": show.last(), "latest_date": latest, "rewatch": map[string]any{"total": 0, "agenda": isRewatched},
 			"archived": show.archived, "date": show.added,
 		}}
 		if !isSummary {

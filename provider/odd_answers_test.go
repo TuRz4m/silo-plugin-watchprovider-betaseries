@@ -66,3 +66,19 @@ func TestMoviesWithAnErrorAreReadAgain(t *testing.T) {
 		t.Errorf("next sync = %v, want both movies", got)
 	}
 }
+
+func TestShowMissingFromTheAnswerIsSentLater(t *testing.T) {
+	for _, body := range []string{`{"show":{},"errors":[]}`, `{"errors":[{"code":0}]}`} {
+		fake, server := newAccount(t)
+		fake.intercept = func(route string, _ url.Values, _ int) *answer {
+			if route == "GET /shows/display" {
+				return &answer{200, body}
+			}
+			return nil
+		}
+		event := favoriteEvent(addFavorite, seriesType, "tvdb:1001", nil)
+		wantStatuses(t, apply(t, server, event), retry)
+		fake.intercept = nil
+		wantStatuses(t, apply(t, server, event), applied)
+	}
+}
